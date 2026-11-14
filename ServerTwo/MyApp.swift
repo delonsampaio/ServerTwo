@@ -59,8 +59,10 @@ struct MyApp: App {
             },
             onActivated: { [controller] in controller.onDemoStateChanged?() },
             // A layout chosen on the Watch shows in Settings (the later choice wins).
-            onLayoutChoice: { [settings, controller] choice in
-                if settings.applyWatchChoice(choice) { controller.onDemoStateChanged?() }
+            onWatchState: { [settings, controller] state in
+                if let choice = state.scoringLayout, settings.applyWatchChoice(choice) {
+                    controller.onDemoStateChanged?()
+                }
             }
         )
         let playersRepository = MatchRepository(modelContext: container.mainContext)

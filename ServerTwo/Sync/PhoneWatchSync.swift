@@ -20,8 +20,13 @@ nonisolated final class PhoneWatchSync: NSObject, WCSessionDelegate, PhoneSyncAc
     /// Runs on the main actor each time the session finishes activating, which
     /// is when the phone (re)publishes its Pro flag and demo count.
     private let onActivated: @MainActor @Sendable () -> Void
-    /// Runs on the main actor with a scoring layout chosen on the Watch.
-    private let onLayoutChoice: @MainActor @Sendable (ScoringLayoutChoice) -> Void
+    /// Runs on the main actor with the Watch's state: the scoring layout it uses
+    /// and, while it is in a mirrored match, that match (from its application
+    /// context, so also the last one at activation).
+    private let onWatchState: @MainActor @Sendable (WatchStateContext) -> Void
+    /// Runs on the main actor with a live match the Watch sent as an immediate
+    /// message (the Watch app was in the foreground and reachable).
+    private let onLiveMatch: @MainActor @Sendable (LiveMatchState) -> Void
     /// The last state actually handed to the system, so an unchanged state
     /// (`proUnlocked.didSet` fires on every StoreManager refresh) is not pushed
     /// again. Cleared at each activation: a new session or a different paired
@@ -43,11 +48,13 @@ nonisolated final class PhoneWatchSync: NSObject, WCSessionDelegate, PhoneSyncAc
     init(
         handler: @escaping @MainActor @Sendable (IncomingSyncedMatch, any PhoneSyncAcknowledging) -> Void,
         onActivated: @escaping @MainActor @Sendable () -> Void,
-        onLayoutChoice: @escaping @MainActor @Sendable (ScoringLayoutChoice) -> Void = { _ in }
+        onWatchState: @escaping @MainActor @Sendable (WatchStateContext) -> Void = { _ in },
+        onLiveMatch: @escaping @MainActor @Sendable (LiveMatchState) -> Void = { _ in }
     ) {
         self.handler = handler
         self.onActivated = onActivated
-        self.onLayoutChoice = onLayoutChoice
+        self.onWatchState = onWatchState
+        self.onLiveMatch = onLiveMatch
         super.init()
     }
 
@@ -107,25 +114,44 @@ nonisolated final class PhoneWatchSync: NSObject, WCSessionDelegate, PhoneSyncAc
         guard activationState == .activated else { return }
         lastPushed.withLock { $0 = nil }
         let onActivated = onActivated
-        // The layout the Watch last reported, kept by the system while this
-        // app was not running.
-        let lastLayout = ScoringLayoutChoice(wire: session.receivedApplicationContext)
-        let onLayoutChoice = onLayoutChoice
+        // The state the Watch last reported, kept by the system while this app
+        // was not running.
+        let lastWatchState = WatchStateContext(applicationContext: session.receivedApplicationContext)
+        let onWatchState = onWatchState
         Task { @MainActor in
-            if let lastLayout { onLayoutChoice(lastLayout) }
+            if let lastWatchState { onWatchState(lastWatchState) }
             onActivated()
         }
     }
 
-    /// The Watch's own state: the scoring layout it uses and when it was chosen.
+    /// The Watch's own state: the scoring layout it uses and when it was chosen,
+    /// and the match it is in, if any.
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        guard let choice = ScoringLayoutChoice(wire: applicationContext) else {
-            log.notice("phone: Watch context ignored, no readable layout")
+        guard let state = WatchStateContext(applicationContext: applicationContext) else {
+            log.notice("phone: Watch context ignored, nothing readable in it")
             return
         }
-        log.info("phone: received the Watch's layout \(choice.layout.rawValue, privacy: .public)")
-        let onLayoutChoice = onLayoutChoice
-        Task { @MainActor in onLayoutChoice(choice) }
+        log.info("phone: received the Watch's state layout=\(state.scoringLayout?.layout.rawValue ?? "none", privacy: .public) live=\(state.liveMatch != nil, privacy: .public)")
+        let onWatchState = onWatchState
+        Task { @MainActor in onWatchState(state) }
+    }
+
+    /// A live match sent straight away because both apps were reachable.
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let state = LiveMatchWire.decode(message[LiveMatchWire.key]) else { return }
+        let onLiveMatch = onLiveMatch
+        Task { @MainActor in onLiveMatch(state) }
+    }
+
+    /// Sends the live match to the Watch right now when it is reachable. The
+    /// application context (through `PhoneStatePublisher`) always carries it
+    /// as well, for a Watch that is asleep or away.
+    func sendLiveMatchNow(_ state: LiveMatchState) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isReachable, let data = LiveMatchWire.encode(state) else { return }
+        WCSession.default.sendMessage([LiveMatchWire.key: data], replyHandler: nil) { [log] error in
+            log.notice("phone: live match message not delivered: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}

@@ -169,3 +169,49 @@ public struct EndedMatchIDStore: Sendable {
         (userDefaults.stringArray(forKey: Self.defaultsKey) ?? []).compactMap(UUID.init(uuidString:))
     }
 }
+
+/// How a `LiveMatchState` travels inside an application context: JSON `Data`
+/// (a property-list type) under one key.
+public enum LiveMatchWire {
+    public static let key = "liveMatch"
+
+    public static func encode(_ state: LiveMatchState) -> Data? {
+        try? JSONEncoder().encode(state)
+    }
+
+    /// `nil` when absent or unreadable: the rest of the context still counts.
+    public static func decode(_ value: Any?) -> LiveMatchState? {
+        (value as? Data).flatMap { try? JSONDecoder().decode(LiveMatchState.self, from: $0) }
+    }
+}
+
+/// What the Watch tells the phone (`updateApplicationContext` from the Watch):
+/// its scoring layout and, while it is in a mirrored match, that match. One
+/// dictionary per direction means every send carries both, or one would erase
+/// the other.
+public struct WatchStateContext: Equatable, Sendable {
+    public let scoringLayout: ScoringLayoutChoice?
+    public let liveMatch: LiveMatchState?
+
+    public init(scoringLayout: ScoringLayoutChoice?, liveMatch: LiveMatchState?) {
+        self.scoringLayout = scoringLayout
+        self.liveMatch = liveMatch
+    }
+
+    public var applicationContext: [String: Any] {
+        var context: [String: Any] = scoringLayout?.wire ?? [:]
+        if let liveMatch, let data = LiveMatchWire.encode(liveMatch) {
+            context[LiveMatchWire.key] = data
+        }
+        return context
+    }
+
+    /// `nil` for a dictionary with neither a readable layout nor a live match.
+    /// An older Watch build sends only the layout's own keys, which still reads.
+    public init?(applicationContext: [String: Any]) {
+        let layout = ScoringLayoutChoice(wire: applicationContext)
+        let live = LiveMatchWire.decode(applicationContext[LiveMatchWire.key])
+        guard layout != nil || live != nil else { return nil }
+        self.init(scoringLayout: layout, liveMatch: live)
+    }
+}

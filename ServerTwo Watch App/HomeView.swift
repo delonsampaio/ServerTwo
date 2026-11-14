@@ -180,7 +180,7 @@ struct RulesSheet: View {
             get: { scoringLayout },
             set: {
                 ScoringLayoutPreference.record($0)
-                WatchSessionTransport.reportLayoutChoice()
+                WatchSessionTransport.reportState()
             }
         )
     }

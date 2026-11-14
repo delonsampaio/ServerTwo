@@ -69,21 +69,53 @@ nonisolated final class WatchSessionTransport: NSObject, WCSessionDelegate, Watc
         WCSession.default.activate()
     }
 
-    // MARK: Scoring layout
+    // MARK: What the Watch tells the phone
+
+    /// The match the Watch is in, if any, kept here because a context replaces
+    /// the previous one: every send has to carry the layout and the match
+    /// together or one would erase the other.
+    private static let liveMatch = OSAllocatedUnfairLock<LiveMatchState?>(initialState: nil)
+
+    /// A live match the phone sent as an immediate message.
+    private let liveMatchHandler = OSAllocatedUnfairLock<(@MainActor @Sendable (LiveMatchState) -> Void)?>(initialState: nil)
+
+    func onLiveMatch(_ handler: @escaping @MainActor @Sendable (LiveMatchState) -> Void) {
+        liveMatchHandler.withLock { $0 = handler }
+    }
+
+    /// Remembers the match this Watch is in (`nil` when none) and tells the phone.
+    static func setLiveMatch(_ state: LiveMatchState?) {
+        liveMatch.withLock { $0 = state }
+        reportState()
+    }
+
+    /// Sends the match to the phone right now when it is reachable (the phone
+    /// app is running); `reportState` carries it in the context as well, for a
+    /// phone that is asleep or away.
+    static func sendLiveMatchNow(_ state: LiveMatchState) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isReachable, let data = LiveMatchWire.encode(state) else { return }
+        WCSession.default.sendMessage([LiveMatchWire.key: data], replyHandler: nil) { error in
+            Logger(subsystem: "com.delonsampaio.ServerTwo", category: "WatchSync")
+                .notice("watch: live match message not delivered: \(error.localizedDescription, privacy: .public)")
+        }
+    }
 
     /// Tells the phone which scoring layout this Watch uses and when it was
-    /// chosen, so Settings on the phone shows it and the later choice wins.
-    /// Called when the session activates and after the Rules > Layout picker
-    /// changes. Only the latest value matters, which is what an application
-    /// context is for; a failure is logged and the next call tries again.
-    static func reportLayoutChoice() {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
-              let choice = ScoringLayoutPreference.choiceToReport() else { return }
+    /// chosen, and the match it is in. Called when the session activates, after
+    /// the Rules > Layout picker changes, and whenever the live match changes.
+    /// Only the latest value matters, which is what an application context is
+    /// for; a failure is logged and the next call tries again.
+    static func reportState() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        let state = WatchStateContext(scoringLayout: ScoringLayoutPreference.choiceToReport(), liveMatch: liveMatch.withLock { $0 })
+        let context = state.applicationContext
+        guard !context.isEmpty else { return }
         do {
-            try WCSession.default.updateApplicationContext(choice.wire)
+            try WCSession.default.updateApplicationContext(context)
         } catch {
             Logger(subsystem: "com.delonsampaio.ServerTwo", category: "WatchSync")
-                .error("watch: reporting the layout failed: \(error.localizedDescription, privacy: .public)")
+                .error("watch: reporting state failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -104,8 +136,8 @@ nonisolated final class WatchSessionTransport: NSObject, WCSessionDelegate, Watc
             if let lastState { handlers.onPhoneState(lastState) }
             handlers.onActivated()
         }
-        // Tell the phone which scoring layout this Watch uses (see below).
-        Self.reportLayoutChoice()
+        // Tell the phone which scoring layout this Watch uses and any live match.
+        Self.reportState()
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -113,6 +145,13 @@ nonisolated final class WatchSessionTransport: NSObject, WCSessionDelegate, Watc
         log.info("watch: received phone state pro=\(state?.proUnlocked.description ?? "unreadable", privacy: .public) count=\(state?.completedMatchCount ?? -1, privacy: .public)")
         guard let state, let handlers = handlers.withLock({ $0 }) else { return }
         Task { @MainActor in handlers.onPhoneState(state) }
+    }
+
+    /// A live match the phone sent because both apps were reachable.
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let state = LiveMatchWire.decode(message[LiveMatchWire.key]),
+              let handler = liveMatchHandler.withLock({ $0 }) else { return }
+        Task { @MainActor in handler(state) }
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

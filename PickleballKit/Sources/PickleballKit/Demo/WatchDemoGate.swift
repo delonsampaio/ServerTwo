@@ -96,17 +96,22 @@ public struct PhoneStateContext: Codable, Sendable, Equatable {
     /// `nil` means nobody has chosen one there (or an old phone): the Watch
     /// keeps its own.
     public let scoringLayout: ScoringLayoutChoice?
+    /// The match the phone is scoring, for the Watch to follow; `nil` when none
+    /// (or an old phone).
+    public let liveMatch: LiveMatchState?
 
     public init(
         proUnlocked: Bool,
         completedMatchCount: Int,
         players: [WatchPlayer]? = nil,
-        scoringLayout: ScoringLayoutChoice? = nil
+        scoringLayout: ScoringLayoutChoice? = nil,
+        liveMatch: LiveMatchState? = nil
     ) {
         self.proUnlocked = proUnlocked
         self.completedMatchCount = completedMatchCount
         self.players = players
         self.scoringLayout = scoringLayout
+        self.liveMatch = liveMatch
     }
 
     public var applicationContext: [String: Any] {
@@ -118,6 +123,9 @@ public struct PhoneStateContext: Codable, Sendable, Equatable {
         }
         if let scoringLayout {
             context.merge(scoringLayout.wire) { _, new in new }
+        }
+        if let liveMatch, let data = LiveMatchWire.encode(liveMatch) {
+            context[LiveMatchWire.key] = data
         }
         return context
     }
@@ -132,7 +140,8 @@ public struct PhoneStateContext: Codable, Sendable, Equatable {
             proUnlocked: pro,
             completedMatchCount: max(0, count),
             players: (applicationContext[Self.playersKey] as? Data).flatMap(Self.decodePlayers),
-            scoringLayout: ScoringLayoutChoice(wire: applicationContext)
+            scoringLayout: ScoringLayoutChoice(wire: applicationContext),
+            liveMatch: LiveMatchWire.decode(applicationContext[LiveMatchWire.key])
         )
     }
 
@@ -249,6 +258,7 @@ public final class PhoneStatePublisher {
     private let completedMatchCount: @MainActor () -> Int
     private let players: @MainActor () -> [WatchPlayer]?
     private let scoringLayout: @MainActor () -> ScoringLayoutChoice?
+    private let liveMatch: @MainActor () -> LiveMatchState?
 
     /// `players` returns `nil` when the list cannot be read right now (the
     /// Watch then keeps its copy); it is capped and cleaned here.
@@ -258,13 +268,15 @@ public final class PhoneStatePublisher {
         isPro: @escaping @MainActor () -> Bool,
         completedMatchCount: @escaping @MainActor () -> Int,
         players: @escaping @MainActor () -> [WatchPlayer]? = { nil },
-        scoringLayout: @escaping @MainActor () -> ScoringLayoutChoice? = { nil }
+        scoringLayout: @escaping @MainActor () -> ScoringLayoutChoice? = { nil },
+        liveMatch: @escaping @MainActor () -> LiveMatchState? = { nil }
     ) {
         self.pusher = pusher
         self.isPro = isPro
         self.completedMatchCount = completedMatchCount
         self.players = players
         self.scoringLayout = scoringLayout
+        self.liveMatch = liveMatch
     }
 
     public func publish() {
@@ -272,7 +284,8 @@ public final class PhoneStatePublisher {
             proUnlocked: isPro(),
             completedMatchCount: completedMatchCount(),
             players: players().map(WatchPlayerList.normalized),
-            scoringLayout: scoringLayout()
+            scoringLayout: scoringLayout(),
+            liveMatch: liveMatch()
         ))
     }
 }
