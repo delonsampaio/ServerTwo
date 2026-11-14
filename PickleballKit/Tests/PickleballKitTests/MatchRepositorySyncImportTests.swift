@@ -147,6 +147,7 @@ final class MatchRepositorySyncImportTests: XCTestCase {
 
     func testDeletingAMatchAlsoDeletesItsHiddenTwinsAndRemembersTheIDOnce() throws {
         let id = UUID()
+        repository.allowsDuplicateIDs = true  // a twin row, as CloudKit can bring in
         let visible = try SyncFixtures.saveRealMatch(repository, id: id, completedAt: SyncFixtures.t0)
         try SyncFixtures.saveRealMatch(repository, id: id, completedAt: SyncFixtures.t0)
         let other = try SyncFixtures.saveRealMatch(repository, completedAt: SyncFixtures.t0.addingTimeInterval(-50))
@@ -282,6 +283,7 @@ final class MatchRepositorySyncImportTests: XCTestCase {
 
     func testHistoryCollapsesRowsSharingAnIDAndKeepsTheOneWithPlayers() throws {
         let id = UUID()
+        repository.allowsDuplicateIDs = true  // a twin row, as CloudKit can bring in
         let plain = try SyncFixtures.saveRealMatch(repository, id: id, completedAt: SyncFixtures.t0)
         let linked = try SyncFixtures.saveRealMatch(repository, id: id, completedAt: SyncFixtures.t0)
         let other = try SyncFixtures.saveRealMatch(repository, completedAt: SyncFixtures.t0.addingTimeInterval(-100))

@@ -1,6 +1,6 @@
 # Live match: mirroring phone and Watch, then sharing with other people
 
-Status: draft 2, revised after a Gemini review that was checked against the code. Nothing is built.
+Status: approved 2026-11-14; building. Progress is tracked in the plan next to this spec.
 
 ## Intent
 
@@ -130,13 +130,13 @@ Adjusted: the Game Over hold is not entirely missing (the Watch re-derives it on
 
 Not adopted or unverified: Gemini's exact latency and size figures (marked unverified, measure on devices); the Darwin-notification simulator transport (idea only); the Phase 2 mechanism (decided in its own spec).
 
-## Open decisions for you
+## Decisions (made 2026-11-14, all as recommended)
 
-1. **Newest-wins with a visible note** for conflicts, versus one device being the scorer with a handoff button. Recommendation: newest wins.
-2. **Follow, not auto-join.** Recommendation: ask.
-3. **Free or Pro** for mirroring your own devices. Recommendation: free; sharing is Pro.
-4. **Watch workout when following a phone match**: starts too (on by default, the existing Record workout switch turns it off).
-5. **Phone announcer for Watch-scored points**: it already follows the state, so it speaks them while the scoring screen is open. Keep that, or silence it for remote points?
+1. Conflicts: newest wins, with a visible note on the device that lost.
+2. The other device asks before following.
+3. Mirroring your own devices is free; sharing with other people will be Pro.
+4. The Watch starts a workout when it follows a phone match (the Record workout switch still applies).
+5. The phone's announcer keeps speaking Watch-scored points while its scoring screen is open.
 
 ## Size and cost
 

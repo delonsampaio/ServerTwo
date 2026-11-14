@@ -1,0 +1,15 @@
+# Live match mirroring: implementation plan
+
+Spec: `docs/superpowers/specs/2026-11-14-live-match-mirroring-and-sharing-design.md`. Tests first. Nothing is pushed until the owner says so.
+
+| # | Task | Status |
+|---|------|--------|
+| 1 | Kit: `LiveMatchState`, `StateVersion`, decision rules, `EndedMatchIDStore`, `PickleballMatch.apply` in place | done (`LiveMatchStateTests`) |
+| 2a | Kit: `saveCompletedMatch` idempotent by id | done (`MatchRepositorySaveOnceTests`) |
+| 2b | Match id created at start on both devices and used by every save; phone `ActiveMatchInfo` keeps players as `SyncedPlayerRef`, resolves or creates saved players at save; `gameCompletionDates` carried | todo |
+| 3 | Kit: replication coordinator behind a transport protocol; merged `PhoneStateContext` / new `WatchStateContext` carrying `liveMatch`; fake transport tests | todo |
+| 4 | Watch: follow, adopt, apply a received state, lifecycle events (started, decided, reopened, finished, abandoned), remote undo of the deciding point, remote finish | todo |
+| 5 | Phone: follow, adopt, in-place apply, Home card, no haptic for remote points, free-demo counted once | todo |
+| 6 | Live Activity: retry not spent while the app is inactive; mirrored updates | todo |
+| 7 | Ended and cancelled states, ended-id list, cancel on either device | todo |
+| 8 | Settings text, copy, roadmap, device checklist | todo |

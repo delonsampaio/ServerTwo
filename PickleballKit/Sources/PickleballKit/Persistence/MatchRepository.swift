@@ -35,6 +35,10 @@ public final class MatchRepository {
     /// resend from the Watch can never bring a deleted match back. The default
     /// is the app's standard defaults; tests inject a throwaway suite.
     let seenMatchIDs: SeenMatchIDStore
+    /// Tests only: CloudKit can bring in a second row with an id that already
+    /// exists (the "hidden twins" the delete and import code handle), and a
+    /// test has to be able to make one.
+    var allowsDuplicateIDs = false
     /// Test seams for `saveCompletedMatch`: one runs before its `save()`, the
     /// other after the save and before the snapshot is cleared (the two places
     /// a save can fail, with opposite consequences for what is stored).
@@ -110,6 +114,13 @@ public final class MatchRepository {
     ) throws -> MatchRecord {
         guard let winner = match.matchWinner else {
             throw MatchRepositoryError.matchNotOver
+        }
+
+        // Saved once per id: a match both devices touched is saved by the Watch
+        // (at the deciding point) and by the phone (at Finish Match) under the
+        // same id, and the second save finds the first.
+        if !allowsDuplicateIDs, let existing = try fetchMatchRecord(id: id) {
+            return existing
         }
 
         let configurationData = try JSONEncoder().encode(match.configuration)

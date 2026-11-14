@@ -59,6 +59,22 @@ public final class PickleballMatch {
         self.currentGameIsCounted = currentGameIsCounted
     }
 
+    /// Takes in a snapshot of the same match made on another device, changing
+    /// this object in place. Replacing the object instead would look like a
+    /// new match to the screens watching it (the phone's scoring screen drops
+    /// its open sheets and prompts when the object changes). Refused, returning
+    /// `false`, for a different configuration or format.
+    @discardableResult
+    public func apply(_ snapshot: MatchSnapshot, proUnlocked: Bool, demoPointCap: Int?) -> Bool {
+        guard snapshot.configuration == configuration, snapshot.matchFormat == matchFormat else { return false }
+        let source = PickleballMatch(resuming: snapshot, proUnlocked: proUnlocked, demoPointCap: demoPointCap)
+        completedGames = source.completedGames
+        currentGame = source.currentGame
+        gamesWon = source.gamesWon
+        currentGameIsCounted = source.currentGameIsCounted
+        return true
+    }
+
     public var isMatchOver: Bool {
         gamesWon[.teamA, default: 0] >= matchFormat.gamesToWin
             || gamesWon[.teamB, default: 0] >= matchFormat.gamesToWin
