@@ -123,6 +123,9 @@ struct ServerTwoWatchApp: App {
         coordinator.onPhoneState = {
             access.apply($0)
             directory.apply($0)
+            // A layout chosen in the iPhone's Settings, if newer than ours; the
+            // real defaults, not the demo suite (the demo never gets phone state).
+            ScoringLayoutPreference.applyIncoming($0.scoringLayout)
         }
         coordinator.start()
         #if DEBUG

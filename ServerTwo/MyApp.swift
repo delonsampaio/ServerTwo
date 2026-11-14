@@ -49,14 +49,19 @@ struct MyApp: App {
         // count, and its player picker the saved players: pushed at activation,
         // on an entitlement change, whenever a match is counted (a completed
         // match, and so also a Watch match that created players), when the app
-        // becomes active and when Manage Players closes (all through
-        // `onDemoStateChanged`; an unchanged state is not sent again).
+        // becomes active, when Manage Players closes and when the Watch layout
+        // is chosen in Settings (all through `onDemoStateChanged`; an
+        // unchanged state is not sent again).
         let watchSync = PhoneWatchSync(
             handler: { incoming, acknowledger in
                 guard receiver.receive(incoming, acknowledger: acknowledger) == .imported else { return }
                 NotificationCenter.default.post(name: .matchSyncedFromWatch, object: nil)
             },
-            onActivated: { [controller] in controller.onDemoStateChanged?() }
+            onActivated: { [controller] in controller.onDemoStateChanged?() },
+            // A layout chosen on the Watch shows in Settings (the later choice wins).
+            onLayoutChoice: { [settings, controller] choice in
+                if settings.applyWatchChoice(choice) { controller.onDemoStateChanged?() }
+            }
         )
         let playersRepository = MatchRepository(modelContext: container.mainContext)
         let publisher = PhoneStatePublisher(
@@ -64,7 +69,8 @@ struct MyApp: App {
             isPro: { [controller] in controller.proUnlocked },
             completedMatchCount: { [controller] in controller.completedMatchCount },
             // `nil` when the store cannot be read: the Watch keeps its list.
-            players: { try? playersRepository.watchPlayerList() }
+            players: { try? playersRepository.watchPlayerList() },
+            scoringLayout: { settings.watchLayoutChoice }
         )
         controller.onDemoStateChanged = { publisher.publish() }
         watchSync.activate()

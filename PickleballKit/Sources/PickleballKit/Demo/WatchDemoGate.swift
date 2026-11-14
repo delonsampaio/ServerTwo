@@ -78,8 +78,9 @@ public struct WatchLifetimeCounter: Sendable {
 
 /// What the iPhone tells the Watch (`updateApplicationContext`): whether Pro is
 /// unlocked there, how many matches the phone counts toward the demo, and the
-/// saved players the Watch can pick from. Plain property-list values only, as
-/// WatchConnectivity requires.
+/// saved players the Watch can pick from, and the scoring layout chosen in the
+/// phone's Settings. Plain property-list values only, as WatchConnectivity
+/// requires.
 public struct PhoneStateContext: Codable, Sendable, Equatable {
     public static let proUnlockedKey = "proUnlocked"
     public static let completedMatchCountKey = "completedMatchCount"
@@ -91,11 +92,21 @@ public struct PhoneStateContext: Codable, Sendable, Equatable {
     /// (an old phone, or a list that could not be read): the Watch keeps what
     /// it has. `[]` is an explicit empty list and clears the Watch's copy.
     public let players: [WatchPlayer]?
+    /// The layout chosen in the phone's Settings, with when it was chosen.
+    /// `nil` means nobody has chosen one there (or an old phone): the Watch
+    /// keeps its own.
+    public let scoringLayout: ScoringLayoutChoice?
 
-    public init(proUnlocked: Bool, completedMatchCount: Int, players: [WatchPlayer]? = nil) {
+    public init(
+        proUnlocked: Bool,
+        completedMatchCount: Int,
+        players: [WatchPlayer]? = nil,
+        scoringLayout: ScoringLayoutChoice? = nil
+    ) {
         self.proUnlocked = proUnlocked
         self.completedMatchCount = completedMatchCount
         self.players = players
+        self.scoringLayout = scoringLayout
     }
 
     public var applicationContext: [String: Any] {
@@ -104,6 +115,9 @@ public struct PhoneStateContext: Codable, Sendable, Equatable {
         // dictionaries, so the entries' types survive the round trip exactly.
         if let players, let data = try? JSONEncoder().encode(players) {
             context[Self.playersKey] = data
+        }
+        if let scoringLayout {
+            context.merge(scoringLayout.wire) { _, new in new }
         }
         return context
     }
@@ -117,7 +131,8 @@ public struct PhoneStateContext: Codable, Sendable, Equatable {
         self.init(
             proUnlocked: pro,
             completedMatchCount: max(0, count),
-            players: (applicationContext[Self.playersKey] as? Data).flatMap(Self.decodePlayers)
+            players: (applicationContext[Self.playersKey] as? Data).flatMap(Self.decodePlayers),
+            scoringLayout: ScoringLayoutChoice(wire: applicationContext)
         )
     }
 
@@ -221,7 +236,8 @@ public protocol PhoneStatePushing: Sendable {
     func push(_ context: PhoneStateContext)
 }
 
-/// Pushes the phone's current Pro flag, demo count and saved-player list.
+/// Pushes the phone's current Pro flag, demo count, saved-player list and
+/// chosen Watch layout.
 /// Every trigger (session activation, an entitlement change, a saved or
 /// imported match, the app becoming active, Manage Players closing) just calls
 /// `publish()`: the state is read fresh each time, so the order cannot matter,
@@ -232,26 +248,31 @@ public final class PhoneStatePublisher {
     private let isPro: @MainActor () -> Bool
     private let completedMatchCount: @MainActor () -> Int
     private let players: @MainActor () -> [WatchPlayer]?
+    private let scoringLayout: @MainActor () -> ScoringLayoutChoice?
 
     /// `players` returns `nil` when the list cannot be read right now (the
     /// Watch then keeps its copy); it is capped and cleaned here.
+    /// `scoringLayout` returns `nil` until a layout has been chosen on the phone.
     public init(
         pusher: any PhoneStatePushing,
         isPro: @escaping @MainActor () -> Bool,
         completedMatchCount: @escaping @MainActor () -> Int,
-        players: @escaping @MainActor () -> [WatchPlayer]? = { nil }
+        players: @escaping @MainActor () -> [WatchPlayer]? = { nil },
+        scoringLayout: @escaping @MainActor () -> ScoringLayoutChoice? = { nil }
     ) {
         self.pusher = pusher
         self.isPro = isPro
         self.completedMatchCount = completedMatchCount
         self.players = players
+        self.scoringLayout = scoringLayout
     }
 
     public func publish() {
         pusher.push(PhoneStateContext(
             proUnlocked: isPro(),
             completedMatchCount: completedMatchCount(),
-            players: players().map(WatchPlayerList.normalized)
+            players: players().map(WatchPlayerList.normalized),
+            scoringLayout: scoringLayout()
         ))
     }
 }

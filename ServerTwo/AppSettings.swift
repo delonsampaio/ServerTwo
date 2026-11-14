@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import PickleballKit
 
 enum ColorSchemePreference: String, CaseIterable, Identifiable {
     case system
@@ -35,6 +36,8 @@ final class AppSettings {
         static let hapticsEnabled = "hapticsEnabled"
         static let liveActivityEnabled = "liveActivityEnabled"
         static let theme = "theme"
+        static let watchScoringLayout = "watchScoringLayoutFromSettings"
+        static let watchScoringLayoutChangedAt = "watchScoringLayoutChangedAt"
     }
 
     private let userDefaults: UserDefaults
@@ -55,6 +58,37 @@ final class AppSettings {
         didSet { userDefaults.set(theme.rawValue, forKey: Keys.theme) }
     }
 
+    /// The Watch's scoring layout with when it was chosen, on this phone or on
+    /// the Watch; the later choice wins on both. `nil` until someone chooses:
+    /// nothing is sent, so a layout picked on the Watch before then is left alone.
+    private(set) var watchLayoutChoice: ScoringLayoutChoice? {
+        didSet {
+            if let watchLayoutChoice {
+                userDefaults.set(watchLayoutChoice.layout.rawValue, forKey: Keys.watchScoringLayout)
+                userDefaults.set(watchLayoutChoice.changedAt.timeIntervalSince1970, forKey: Keys.watchScoringLayoutChangedAt)
+            } else {
+                userDefaults.removeObject(forKey: Keys.watchScoringLayout)
+                userDefaults.removeObject(forKey: Keys.watchScoringLayoutChangedAt)
+            }
+        }
+    }
+
+    /// What Settings shows and sets. Choosing stamps the time, so the choice
+    /// reaches the Watch as the newest one.
+    var watchScoringLayout: ScoringLayout? {
+        get { watchLayoutChoice?.layout }
+        set { watchLayoutChoice = newValue.map { ScoringLayoutChoice(layout: $0, changedAt: Date()) } }
+    }
+
+    /// A choice made on the Watch. Applied only if it is newer than the one
+    /// here (the Watch also reports its layout when it connects).
+    @discardableResult
+    func applyWatchChoice(_ choice: ScoringLayoutChoice) -> Bool {
+        guard choice.isNewer(than: watchLayoutChoice) else { return false }
+        watchLayoutChoice = choice
+        return true
+    }
+
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
         // Off until the user turns it on: it speaks through the silent switch
@@ -70,5 +104,14 @@ final class AppSettings {
             ? true
             : userDefaults.bool(forKey: Keys.liveActivityEnabled)
         self.theme = ColorSchemePreference(rawValue: userDefaults.string(forKey: Keys.theme) ?? "") ?? .system
+        self.watchLayoutChoice = userDefaults.string(forKey: Keys.watchScoringLayout)
+            .flatMap(ScoringLayout.init(rawValue:))
+            .map { layout in
+                // A value saved before choices carried a time counts as the oldest.
+                ScoringLayoutChoice(
+                    layout: layout,
+                    changedAt: Date(timeIntervalSince1970: userDefaults.double(forKey: Keys.watchScoringLayoutChangedAt))
+                )
+            }
     }
 }

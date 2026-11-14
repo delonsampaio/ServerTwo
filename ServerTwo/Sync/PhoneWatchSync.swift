@@ -20,6 +20,8 @@ nonisolated final class PhoneWatchSync: NSObject, WCSessionDelegate, PhoneSyncAc
     /// Runs on the main actor each time the session finishes activating, which
     /// is when the phone (re)publishes its Pro flag and demo count.
     private let onActivated: @MainActor @Sendable () -> Void
+    /// Runs on the main actor with a scoring layout chosen on the Watch.
+    private let onLayoutChoice: @MainActor @Sendable (ScoringLayoutChoice) -> Void
     /// The last state actually handed to the system, so an unchanged state
     /// (`proUnlocked.didSet` fires on every StoreManager refresh) is not pushed
     /// again. Cleared at each activation: a new session or a different paired
@@ -40,10 +42,12 @@ nonisolated final class PhoneWatchSync: NSObject, WCSessionDelegate, PhoneSyncAc
 
     init(
         handler: @escaping @MainActor @Sendable (IncomingSyncedMatch, any PhoneSyncAcknowledging) -> Void,
-        onActivated: @escaping @MainActor @Sendable () -> Void
+        onActivated: @escaping @MainActor @Sendable () -> Void,
+        onLayoutChoice: @escaping @MainActor @Sendable (ScoringLayoutChoice) -> Void = { _ in }
     ) {
         self.handler = handler
         self.onActivated = onActivated
+        self.onLayoutChoice = onLayoutChoice
         super.init()
     }
 
@@ -103,7 +107,25 @@ nonisolated final class PhoneWatchSync: NSObject, WCSessionDelegate, PhoneSyncAc
         guard activationState == .activated else { return }
         lastPushed.withLock { $0 = nil }
         let onActivated = onActivated
-        Task { @MainActor in onActivated() }
+        // The layout the Watch last reported, kept by the system while this
+        // app was not running.
+        let lastLayout = ScoringLayoutChoice(wire: session.receivedApplicationContext)
+        let onLayoutChoice = onLayoutChoice
+        Task { @MainActor in
+            if let lastLayout { onLayoutChoice(lastLayout) }
+            onActivated()
+        }
+    }
+
+    /// The Watch's own state: the scoring layout it uses and when it was chosen.
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard let choice = ScoringLayoutChoice(wire: applicationContext) else {
+            log.notice("phone: Watch context ignored, no readable layout")
+            return
+        }
+        log.info("phone: received the Watch's layout \(choice.layout.rawValue, privacy: .public)")
+        let onLayoutChoice = onLayoutChoice
+        Task { @MainActor in onLayoutChoice(choice) }
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}

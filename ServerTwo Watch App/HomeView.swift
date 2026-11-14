@@ -154,7 +154,7 @@ struct RulesSheet: View {
                 // Side by side zones are narrower and taller, a thicker target;
                 // stacked are wide and thin, better for long names. Read live
                 // by the scoring screen.
-                Picker("Layout", selection: $scoringLayout) {
+                Picker("Layout", selection: layoutBinding) {
                     Text("Side by side").tag(ScoringLayout.sideBySide)
                     Text("Stacked").tag(ScoringLayout.stacked)
                 }
@@ -171,6 +171,18 @@ struct RulesSheet: View {
         }
         .onChange(of: rules.configuration) { rules.save() }
         .onChange(of: rules.matchFormat) { rules.save() }
+    }
+
+    /// Choosing stamps the time and tells the iPhone, so its Settings shows
+    /// the same layout (the later choice, here or there, wins).
+    private var layoutBinding: Binding<ScoringLayout> {
+        Binding(
+            get: { scoringLayout },
+            set: {
+                ScoringLayoutPreference.record($0)
+                WatchSessionTransport.reportLayoutChoice()
+            }
+        )
     }
 
     /// Rally with the freeze rule off is the only variant offered here; a

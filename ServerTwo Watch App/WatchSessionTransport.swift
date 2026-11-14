@@ -69,6 +69,24 @@ nonisolated final class WatchSessionTransport: NSObject, WCSessionDelegate, Watc
         WCSession.default.activate()
     }
 
+    // MARK: Scoring layout
+
+    /// Tells the phone which scoring layout this Watch uses and when it was
+    /// chosen, so Settings on the phone shows it and the later choice wins.
+    /// Called when the session activates and after the Rules > Layout picker
+    /// changes. Only the latest value matters, which is what an application
+    /// context is for; a failure is logged and the next call tries again.
+    static func reportLayoutChoice() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              let choice = ScoringLayoutPreference.choiceToReport() else { return }
+        do {
+            try WCSession.default.updateApplicationContext(choice.wire)
+        } catch {
+            Logger(subsystem: "com.delonsampaio.ServerTwo", category: "WatchSync")
+                .error("watch: reporting the layout failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     // MARK: WCSessionDelegate
 
     func session(
@@ -86,6 +104,8 @@ nonisolated final class WatchSessionTransport: NSObject, WCSessionDelegate, Watc
             if let lastState { handlers.onPhoneState(lastState) }
             handlers.onActivated()
         }
+        // Tell the phone which scoring layout this Watch uses (see below).
+        Self.reportLayoutChoice()
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {

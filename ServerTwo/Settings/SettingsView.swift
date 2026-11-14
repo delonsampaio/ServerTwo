@@ -15,6 +15,20 @@ struct SettingsView: View {
 
     private static let liveActivityCaption = "Shows the live score on the Lock Screen and in the Dynamic Island while a match is running. Turn off to keep scoring private to the app. iOS may also limit Live Activities in Settings > Server Two."
 
+    private static let watchLayoutCaption = "How the two score buttons sit on your Apple Watch: next to each other (thicker buttons) or one above the other (room for long names). Changing it here changes the Watch, and Rules > Layout on the Watch changes it here. The latest change wins."
+
+    /// Shows the Watch's layout (side by side until someone chooses); choosing
+    /// stamps the time and sends it to the Watch right away.
+    private var watchLayoutBinding: Binding<ScoringLayout> {
+        Binding(
+            get: { appSettings.watchScoringLayout ?? ScoringLayoutPreference.defaultLayout },
+            set: {
+                appSettings.watchScoringLayout = $0
+                activeMatchController.onDemoStateChanged?()
+            }
+        )
+    }
+
     var body: some View {
         @Bindable var appSettings = appSettings
         Form {
@@ -82,6 +96,26 @@ struct SettingsView: View {
                         .accessibilityIdentifier("Settings.LiveActivityToggle")
                 } icon: {
                     Image(systemName: "platter.filled.top.iphone")
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            Section(
+                header: Text("Apple Watch").foregroundStyle(Color.secondaryText),
+                footer: Text(Self.watchLayoutCaption)
+                    .foregroundStyle(Color.secondaryText)
+                    // Spoken once, as the picker's hint.
+                    .accessibilityHidden(true)
+            ) {
+                Label {
+                    Picker("Scoring layout", selection: watchLayoutBinding) {
+                        Text("Side by side").tag(ScoringLayout.sideBySide)
+                        Text("Stacked").tag(ScoringLayout.stacked)
+                    }
+                    .accessibilityHint(Self.watchLayoutCaption)
+                    .accessibilityIdentifier("Settings.WatchLayoutPicker")
+                } icon: {
+                    Image(systemName: "applewatch")
                         .foregroundStyle(Color.accentColor)
                 }
             }
