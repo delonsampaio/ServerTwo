@@ -1,5 +1,34 @@
 import Foundation
 
+/// The state of the mirrored match this device is in, kept across a relaunch so
+/// the revision carries on instead of starting again at 1 (which would let a
+/// stale state from the other device overwrite what was scored here meanwhile).
+public struct LiveMatchStateStore: Sendable {
+    public static let defaultsKey = "liveMatchState"
+
+    private let suiteName: String?
+
+    public init(suiteName: String? = nil) {
+        self.suiteName = suiteName
+    }
+
+    private var userDefaults: UserDefaults {
+        suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    }
+
+    public func load() -> LiveMatchState? {
+        userDefaults.data(forKey: Self.defaultsKey).flatMap { try? JSONDecoder().decode(LiveMatchState.self, from: $0) }
+    }
+
+    public func save(_ state: LiveMatchState) {
+        if let data = try? JSONEncoder().encode(state) { userDefaults.set(data, forKey: Self.defaultsKey) }
+    }
+
+    public func clear() {
+        userDefaults.removeObject(forKey: Self.defaultsKey)
+    }
+}
+
 /// One device's side of a mirrored match: it holds the last shared state,
 /// makes the next one when a change happens here, and decides what to do with
 /// a state that arrives. It knows nothing about screens or transports (a
@@ -25,16 +54,51 @@ public final class LiveMatchReplicator {
     }
 
     /// The last state this device made or accepted; `nil` when not in a mirrored match.
-    public private(set) var state: LiveMatchState?
+    public private(set) var state: LiveMatchState? {
+        didSet {
+            guard let store else { return }
+            if let state { store.save(state) } else { store.clear() }
+        }
+    }
 
     private let deviceID: UUID
     private let ended: EndedMatchIDStore
+    private let store: LiveMatchStateStore?
     private let send: (LiveMatchState) -> Void
 
-    public init(deviceID: UUID, ended: EndedMatchIDStore, send: @escaping (LiveMatchState) -> Void) {
+    public init(
+        deviceID: UUID,
+        ended: EndedMatchIDStore,
+        store: LiveMatchStateStore? = nil,
+        send: @escaping (LiveMatchState) -> Void
+    ) {
         self.deviceID = deviceID
         self.ended = ended
+        self.store = store
         self.send = send
+    }
+
+    /// This install's id for ordering two devices' changes: made once, kept.
+    public nonisolated static func deviceID(userDefaults: UserDefaults = .standard) -> UUID {
+        let key = "liveMatchDeviceID"
+        if let stored = userDefaults.string(forKey: key).flatMap(UUID.init(uuidString:)) { return stored }
+        let made = UUID()
+        userDefaults.set(made.uuidString, forKey: key)
+        return made
+    }
+
+    /// After a relaunch: picks up the stored state (sending nothing) and
+    /// returns it. Call `resend()` to let the other device catch up.
+    @discardableResult
+    public func restore() -> LiveMatchState? {
+        let stored = store?.load()
+        if let stored { state = stored }
+        return stored
+    }
+
+    /// Sends the current state again, for a device that was away.
+    public func resend() {
+        if let state { send(state) }
     }
 
     /// A match starts here: its first state is sent.

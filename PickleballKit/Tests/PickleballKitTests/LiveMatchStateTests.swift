@@ -205,4 +205,16 @@ final class LiveMatchStateTests: XCTestCase {
         let other = PickleballMatch(configuration: config, matchFormat: .bestOfOne, firstServingTeam: .teamA, proUnlocked: true, demoPointCap: nil)
         XCTAssertFalse(local.apply(other.snapshot(startedAt: Date()), proUnlocked: true, demoPointCap: nil))
     }
+
+    // MARK: Device id
+
+    func testADeviceKeepsTheSameIDForGood() {
+        let suite = "LiveDeviceID-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults(suiteName: suite)!
+        let first = LiveMatchReplicator.deviceID(userDefaults: defaults)
+        XCTAssertEqual(LiveMatchReplicator.deviceID(userDefaults: defaults), first)
+        XCTAssertNotEqual(LiveMatchReplicator.deviceID(userDefaults: UserDefaults(suiteName: "other-\(suite)")!), first)
+        UserDefaults(suiteName: "other-\(suite)")?.removePersistentDomain(forName: "other-\(suite)")
+    }
 }

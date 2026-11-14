@@ -217,4 +217,50 @@ final class LiveMatchReplicatorTests: XCTestCase {
         started.schemaVersion = LiveMatchState.currentSchemaVersion + 1
         XCTAssertEqual(watch.replicator.receive(started), .ignored)
     }
+
+    // MARK: Surviving a relaunch
+
+    func testARelaunchedDeviceKeepsItsPlaceInTheMatch() {
+        let suite = "ReplicatorStore-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        var sent: [LiveMatchState] = []
+        let first = LiveMatchReplicator(deviceID: id, ended: EndedMatchIDStore(suiteName: suite), store: LiveMatchStateStore(suiteName: suite), send: { sent.append($0) })
+        let match = freshMatch()
+        first.begin(matchID: UUID(), snapshot: match.snapshot(startedAt: Date()), teamAName: "A", teamBName: "B", teamAPlayers: [], teamBPlayers: [], gameCompletionDates: [])
+        match.recordPoint(for: .teamA)
+        let before = first.localChange(snapshot: match.snapshot(startedAt: Date()), gameCompletionDates: [])!
+        sent = []
+
+        // The app is killed and started again.
+        let second = LiveMatchReplicator(deviceID: id, ended: EndedMatchIDStore(suiteName: suite), store: LiveMatchStateStore(suiteName: suite), send: { sent.append($0) })
+        let restored = second.restore()
+
+        XCTAssertEqual(restored, before)
+        XCTAssertEqual(second.state, before)
+        XCTAssertTrue(sent.isEmpty, "restoring does not send by itself")
+        second.resend()
+        XCTAssertEqual(sent, [before], "the other device catches up when asked")
+        match.recordPoint(for: .teamA)
+        XCTAssertEqual(second.localChange(snapshot: match.snapshot(startedAt: Date()), gameCompletionDates: [])?.version.revision, before.version.revision + 1,
+                       "carries on from where it was, not from revision 1")
+    }
+
+    func testStoppingForgetsTheStoredMatchToo() {
+        let suite = "ReplicatorStore-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let replicator = LiveMatchReplicator(deviceID: UUID(), ended: EndedMatchIDStore(suiteName: suite), store: LiveMatchStateStore(suiteName: suite), send: { _ in })
+        replicator.begin(matchID: UUID(), snapshot: freshMatch().snapshot(startedAt: Date()), teamAName: "A", teamBName: "B", teamAPlayers: [], teamBPlayers: [], gameCompletionDates: [])
+        replicator.stop()
+        XCTAssertNil(LiveMatchStateStore(suiteName: suite).load())
+    }
+
+    func testAFollowedMatchIsStoredToo() {
+        let suite = "ReplicatorStore-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let started = begin(on: phone)
+        let replicator = LiveMatchReplicator(deviceID: UUID(), ended: EndedMatchIDStore(suiteName: suite), store: LiveMatchStateStore(suiteName: suite), send: { _ in })
+        replicator.follow(started)
+        XCTAssertEqual(LiveMatchStateStore(suiteName: suite).load(), started)
+    }
 }

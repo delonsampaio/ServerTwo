@@ -308,6 +308,7 @@ public final class StandaloneMatchSession {
         sideSwitchTracker.seed(completedGameFlags: [], currentGameFlag: false)
         persistSnapshot()
         onLifecycleEvent?(.started)
+        broadcastBegin()
     }
 
     /// Restores a match interrupted by a relaunch or crash. Returns whether
@@ -354,6 +355,15 @@ public final class StandaloneMatchSession {
             completedGameFlags: restored.completedGames.map(\.state.hasSideSwitched),
             currentGameFlag: restored.currentGame.state.hasSideSwitched
         )
+        if let replicator {
+            // Carry on from the stored shared version, and let the other device
+            // catch up; with none stored (a match from before mirroring) announce it.
+            if let stored = replicator.restore(), stored.matchID == matchID {
+                replicator.resend()
+            } else {
+                broadcastBegin()
+            }
+        }
         return true
     }
 
@@ -399,6 +409,7 @@ public final class StandaloneMatchSession {
         } else {
             persistSnapshot()
         }
+        broadcastChange()
         return outcome
     }
 
@@ -422,6 +433,7 @@ public final class StandaloneMatchSession {
         }
         persistSnapshot()
         if wasMatchOver, !match.isMatchOver { onLifecycleEvent?(.reopened) }
+        broadcastChange()
     }
 
     /// Leaves the Game Over screen for the next game (already created by the
@@ -450,6 +462,7 @@ public final class StandaloneMatchSession {
     public func dismissFinishedMatch() throws {
         let record = try saveIfNeeded()
         retrySnapshotClearIfNeeded()
+        broadcastChange(phase: .ended)
         reset()
         onLifecycleEvent?(.finished(matchID: record.id))
         onFinishedMatchDismissed?()
@@ -464,6 +477,7 @@ public final class StandaloneMatchSession {
         // makes the unreachable case safe instead of silent.
         if let saved = savedRecord {
             retrySnapshotClearIfNeeded()
+            broadcastChange(phase: .ended)
             reset()
             onLifecycleEvent?(.finished(matchID: saved.id))
             onFinishedMatchDismissed?()
@@ -471,6 +485,7 @@ public final class StandaloneMatchSession {
         }
         try? repository.clearInProgressSnapshot()
         removeStaleRecord()
+        broadcastChange(phase: .cancelled)
         reset()
         onLifecycleEvent?(.abandoned)
     }
@@ -490,6 +505,7 @@ public final class StandaloneMatchSession {
         savedRecord = nil
         players = .empty
         playersStore.clearCurrentMatchPlayers()
+        replicator?.stop()
     }
 
     /// A match id leaves the pending queue (acknowledged by the phone elsewhere):
@@ -575,6 +591,158 @@ public final class StandaloneMatchSession {
             forgetPending(stale.id)
             staleRecord = nil
         }
+    }
+
+    // MARK: Live mirroring
+
+    /// This device's side of a mirrored match, set by the app. Without one the
+    /// session is standalone, exactly as before.
+    public var replicator: LiveMatchReplicator?
+    /// A live match on the other device that this one may join; the screens
+    /// show it with Follow and Not now. Nothing joins without `acceptFollow`.
+    public private(set) var followOffer: LiveMatchState?
+    /// Set when this device's own change was replaced by the other device's
+    /// (both changed the match at once); the screen shows it for a moment.
+    public private(set) var remoteChangeNote: String?
+    private var declinedLiveMatchIDs: Set<UUID> = []
+
+    public func clearRemoteChangeNote() {
+        remoteChangeNote = nil
+    }
+
+    /// A live match state arrived from the other device (an immediate message,
+    /// or the context it last kept).
+    public func receiveLive(_ incoming: LiveMatchState) {
+        guard let replicator, !declinedLiveMatchIDs.contains(incoming.matchID) else { return }
+        if followOffer?.matchID == incoming.matchID, incoming.phase != .live { followOffer = nil }
+        switch replicator.receive(incoming) {
+        case .ignored:
+            break
+        case .offerFollow(let state):
+            followOffer = state
+        case .apply(let state, let replacedMyChanges):
+            applyRemote(state)
+            if replacedMyChanges { remoteChangeNote = "Updated from the iPhone" }
+        }
+    }
+
+    /// Joins the offered match. A match already under way here is ended first
+    /// (the screen asks before calling this).
+    public func acceptFollow() {
+        guard let offer = followOffer else { return }
+        followOffer = nil
+        if isActive { abandon() }
+        adopt(offer)
+    }
+
+    public func declineFollow() {
+        if let offer = followOffer { declinedLiveMatchIDs.insert(offer.matchID) }
+        followOffer = nil
+    }
+
+    private func adopt(_ state: LiveMatchState) {
+        let joined = PickleballMatch(resuming: state.snapshot, proUnlocked: true, demoPointCap: nil)
+        match = joined
+        players = WatchMatchPlayers(teamA: state.teamAPlayers, teamB: state.teamBPlayers).sliced(for: joined.configuration.playMode)
+        playersStore.setCurrentMatchPlayers(players)
+        startedAt = state.snapshot.startedAt
+        matchID = state.matchID
+        gameCompletionDates = Self.aligned(state.gameCompletionDates, to: joined.completedGames.count, fill: now())
+        savedRecord = nil
+        sideSwitchNotice = nil
+        isGameOver = Self.showsGameOver(joined)
+        sideSwitchTracker = SideSwitchPromptTracker()
+        sideSwitchTracker.seed(
+            completedGameFlags: joined.completedGames.map(\.state.hasSideSwitched),
+            currentGameFlag: joined.currentGame.state.hasSideSwitched
+        )
+        if !joined.isMatchOver { persistSnapshot() }
+        replicator?.follow(state)
+        onLifecycleEvent?(.started)
+        if joined.isMatchOver { onLifecycleEvent?(.decided) }
+    }
+
+    /// Takes in the other device's state of the match this device is in. The
+    /// prompts (Game Over, Switch sides) are this device's own: they are worked
+    /// out from the new state, never copied, and dismissing one is not sent.
+    private func applyRemote(_ state: LiveMatchState) {
+        guard let match, state.matchID == matchID else { return }
+        switch state.phase {
+        case .ended:
+            endRemotely(cancelled: false)
+        case .cancelled:
+            endRemotely(cancelled: true)
+        case .live:
+            let wasOver = match.isMatchOver
+            let gamesBefore = match.completedGames.count
+            guard match.apply(state.snapshot, proUnlocked: true, demoPointCap: nil) else { return }
+            gameCompletionDates = Self.aligned(state.gameCompletionDates, to: match.completedGames.count, fill: now())
+            if match.completedGames.count != gamesBefore {
+                isGameOver = Self.showsGameOver(match)
+            } else if match.currentGame.canUndo {
+                isGameOver = false
+            }
+            sideSwitchNotice = nil
+            updateSideSwitchNotice()
+            if match.isMatchOver, !wasOver {
+                onLifecycleEvent?(.decided)
+            } else if !match.isMatchOver, wasOver {
+                if savedRecord != nil { unsaveFinishedMatch() }
+                onLifecycleEvent?(.reopened)
+            }
+            if !match.isMatchOver { persistSnapshot() }
+        }
+    }
+
+    /// The other device finished or cancelled the match. Nothing is saved
+    /// here for it: the device that finished it saved it. A copy this Watch
+    /// already saved at the deciding point stays queued (the phone recognises
+    /// the id), and a cancel removes it.
+    private func endRemotely(cancelled: Bool) {
+        let id = matchID
+        if cancelled {
+            if savedRecord != nil { unsaveFinishedMatch() }
+            try? repository.clearInProgressSnapshot()
+            removeStaleRecord()
+            reset()
+            onLifecycleEvent?(.abandoned)
+        } else {
+            let hadRecord = savedRecord != nil
+            try? repository.clearInProgressSnapshot()
+            reset()
+            onLifecycleEvent?(.finished(matchID: id))
+            if hadRecord { onFinishedMatchDismissed?() }
+        }
+    }
+
+    /// The Game Over screen shows when a game just ended and nothing has been
+    /// played in the next one: the same rule a relaunch uses.
+    private static func showsGameOver(_ match: PickleballMatch) -> Bool {
+        !match.isMatchOver && !match.completedGames.isEmpty && !match.currentGame.canUndo
+    }
+
+    private static func aligned(_ dates: [Date?], to count: Int, fill: Date) -> [Date?] {
+        if dates.count >= count { return Array(dates.prefix(count)) }
+        return dates + Array(repeating: fill, count: count - dates.count)
+    }
+
+    private func broadcastBegin() {
+        guard let match, let replicator else { return }
+        replicator.begin(
+            matchID: matchID,
+            snapshot: match.snapshot(startedAt: startedAt, matchID: matchID),
+            teamAName: teamName(for: .teamA), teamBName: teamName(for: .teamB),
+            teamAPlayers: players.teamA, teamBPlayers: players.teamB,
+            gameCompletionDates: gameCompletionDates
+        )
+    }
+
+    private func broadcastChange(phase: LiveMatchPhase? = nil) {
+        guard let match, let replicator else { return }
+        replicator.localChange(
+            snapshot: match.snapshot(startedAt: startedAt, matchID: matchID),
+            gameCompletionDates: gameCompletionDates, phase: phase
+        )
     }
 
     private func updateSideSwitchNotice() {

@@ -45,6 +45,20 @@ struct ServerTwoWatchApp: App {
 
         let session: StandaloneMatchSession
         var syncRepository = repository
+        // This Watch's side of a mirrored match: every state it makes goes to the
+        // phone straight away when reachable, and into the context the phone
+        // reads at its next launch.
+        let makeReplicator = {
+            LiveMatchReplicator(
+                deviceID: LiveMatchReplicator.deviceID(),
+                ended: EndedMatchIDStore(),
+                store: LiveMatchStateStore(),
+                send: { state in
+                    WatchSessionTransport.sendLiveMatchNow(state)
+                    WatchSessionTransport.setLiveMatch(state)
+                }
+            )
+        }
         #if DEBUG
         if demo != nil, let memory = try? PersistenceContainer.makeInMemoryContainer() {
             syncRepository = MatchRepository(modelContext: ModelContext(memory))
@@ -58,12 +72,14 @@ struct ServerTwoWatchApp: App {
                 repository: repository, pendingSync: pendingSync, playersStore: playersStore,
                 lifetimeCounter: WatchLifetimeCounter(suiteName: counterSuite)
             )
+            session.replicator = makeReplicator()
             session.resumeIfNeeded()
         }
         #else
         session = StandaloneMatchSession(
             repository: repository, pendingSync: pendingSync, lifetimeCounter: WatchLifetimeCounter()
         )
+        session.replicator = makeReplicator()
         // A match interrupted by a crash or a relaunch comes straight back.
         session.resumeIfNeeded()
         #endif
@@ -88,8 +104,11 @@ struct ServerTwoWatchApp: App {
         // The sync repository is the one the session saves through, so a
         // delete after an acknowledgement happens in the context that holds the
         // record. Done and launch activation trigger the sync.
+        let transport = WatchSessionTransport()
+        // A live match the phone sent as an immediate message.
+        transport.onLiveMatch { session.receiveLive($0) }
         let coordinator = WatchSyncCoordinator(
-            repository: syncRepository, pendingSync: pendingSync, transport: WatchSessionTransport(), session: session
+            repository: syncRepository, pendingSync: pendingSync, transport: transport, session: session
         )
         // The free-demo gate: StoreKit Pro here, or Pro and the shared match
         // count pushed by the iPhone (cached, so it works offline from Apple).
@@ -126,6 +145,8 @@ struct ServerTwoWatchApp: App {
             // A layout chosen in the iPhone's Settings, if newer than ours; the
             // real defaults, not the demo suite (the demo never gets phone state).
             ScoringLayoutPreference.applyIncoming($0.scoringLayout)
+            // The match the phone is scoring, from its latest context.
+            if let live = $0.liveMatch { session.receiveLive(live) }
         }
         coordinator.start()
         #if DEBUG

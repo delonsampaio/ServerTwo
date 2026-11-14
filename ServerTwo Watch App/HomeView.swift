@@ -6,6 +6,10 @@ struct HomeView: View {
     @Binding var players: LastUsedPlayers
     let directory: WatchPlayerDirectory
     let access: WatchAccess
+    /// A match being scored on the iPhone, if any; Follow joins it.
+    var followOffer: LiveMatchState?
+    var onFollow: () -> Void = {}
+    var onNotNow: () -> Void = {}
     let onStart: () -> Void
     @State private var showingRules = false
     @State private var showingPlayers = false
@@ -20,6 +24,10 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
+
+                if let offer = followOffer {
+                    followCard(offer)
+                }
 
                 // The rules Start Match will use, so the player sees them
                 // without opening the sheet.
@@ -90,6 +98,35 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    /// "Match on your iPhone", its score so far and the choice to join it. The
+    /// match is only joined when Follow is tapped.
+    private func followCard(_ offer: LiveMatchState) -> some View {
+        let match = PickleballMatch(resuming: offer.snapshot, proUnlocked: true, demoPointCap: nil)
+        let score = "\(match.currentGame.state.teamAScore)–\(match.currentGame.state.teamBScore)"
+        return VStack(spacing: 4) {
+            Text("Match on your iPhone")
+                .font(.footnote.weight(.semibold))
+            Text("\(offer.teamAName) vs \(offer.teamBName)")
+                .font(.caption2)
+                .foregroundStyle(Color.secondaryText)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+            Text(score)
+                .font(.title3.weight(.bold))
+                .monospacedDigit()
+            Button(action: onFollow) {
+                Text("Follow").frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("Follow Match")
+            Button("Not now", action: onNotNow)
+                .font(.footnote)
+                .accessibilityIdentifier("Not Now")
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
     }
 
     /// "Players" and, under it, who is chosen for the next match (nothing when

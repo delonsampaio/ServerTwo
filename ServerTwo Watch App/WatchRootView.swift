@@ -67,10 +67,16 @@ struct WatchRootView: View {
             case .home:
                 // The free-demo gate is checked here, when a match is about to
                 // start, and never mid-match.
-                HomeView(rules: $rules, players: $lastPlayers, directory: directory, access: access, onStart: {
-                    guard access.canStartMatch else { return }
-                    flow.startMatchTapped()
-                })
+                HomeView(
+                    rules: $rules, players: $lastPlayers, directory: directory, access: access,
+                    followOffer: session.followOffer,
+                    onFollow: { session.acceptFollow() },
+                    onNotNow: { session.declineFollow() },
+                    onStart: {
+                        guard access.canStartMatch else { return }
+                        flow.startMatchTapped()
+                    }
+                )
             }
         }
         // StoreKit's cached entitlements: read at launch, free to repeat.

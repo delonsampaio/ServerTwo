@@ -27,6 +27,7 @@ struct ScoringView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .centredTitleBar(session.matchFormat == .bestOfOne ? "Match" : "Game \(session.currentGameIndex + 1)")
+        .overlay(alignment: .top) { remoteChangeBanner }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("End Match", systemImage: "xmark") { confirmingEnd = true }
@@ -41,6 +42,26 @@ struct ScoringView: View {
             Button("Keep Playing", role: .cancel) {}
         } message: {
             Text("The score will not be saved.")
+        }
+    }
+
+    /// "Updated from the iPhone": both devices changed the match at once and
+    /// the other one's change was kept. Shown for a few seconds.
+    @ViewBuilder
+    private var remoteChangeBanner: some View {
+        if let note = session.remoteChangeNote {
+            Text(note)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(.thinMaterial, in: Capsule())
+                .padding(.top, 2)
+                .allowsHitTesting(false)
+                .accessibilityAddTraits(.isStaticText)
+                .task(id: note) {
+                    try? await Task.sleep(for: .seconds(3))
+                    session.clearRemoteChangeNote()
+                }
         }
     }
 

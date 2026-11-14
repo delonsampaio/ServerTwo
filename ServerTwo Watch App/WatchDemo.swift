@@ -7,7 +7,7 @@ import PickleballKit
 /// tapping through the flow:
 ///
 ///     -Debug-WatchDemoMatch                         doubles best of 3, game 2, Team A serving
-///     -Debug-WatchDemoMatch -Debug-WatchDemoState <scoringB|gameOver|matchOver|sideSwitch|coinFlip|home|homeBlocked>
+///     -Debug-WatchDemoMatch -Debug-WatchDemoState <scoringB|gameOver|matchOver|sideSwitch|coinFlip|home|homeBlocked|followOffer>
 ///     ... -Debug-WatchDemoPlayers                   also a saved-player list and a chosen doubles selection
 ///     ... -Debug-WatchDemoLongNames                 with players: full first and last names
 ///     ... -Debug-WatchDemoSingles                   singles instead of doubles
@@ -86,6 +86,25 @@ struct WatchDemo {
     func apply(to session: StandaloneMatchSession) -> WatchFlow {
         var flow = WatchFlow()
         if state == "homeBlocked" || state == "home" { return flow }
+        if state == "followOffer" {
+            // A match being scored on the iPhone, offered on Home.
+            session.replicator = LiveMatchReplicator(
+                deviceID: UUID(), ended: EndedMatchIDStore(suiteName: "WatchDemo"), send: { _ in }
+            )
+            let sample = PickleballMatch(
+                configuration: GameConfiguration(), matchFormat: .bestOfThree, firstServingTeam: .teamA,
+                proUnlocked: true, demoPointCap: nil
+            )
+            for _ in 0..<5 { sample.recordPoint(for: .teamA) }
+            let players = (withPlayers ? demoSelection.matchPlayers(for: .doubles) : .empty)
+            session.receiveLive(LiveMatchState(
+                matchID: UUID(), snapshot: sample.snapshot(startedAt: Date()),
+                teamAName: players.teamName(for: .teamA), teamBName: players.teamName(for: .teamB),
+                teamAPlayers: players.teamA, teamBPlayers: players.teamB,
+                gameCompletionDates: [], deviceID: UUID()
+            ))
+            return flow
+        }
         if state == "coinFlip" {
             flow.startMatchTapped()
             return flow
