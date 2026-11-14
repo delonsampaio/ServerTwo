@@ -521,8 +521,8 @@ final class StandaloneMatchSessionTests: XCTestCase {
         XCTAssertTrue(session.isMatchOver)
         let history = try repository.fetchMatchHistory()
         XCTAssertEqual(history.count, 1)
-        XCTAssertNotEqual(history.first?.id, original)
-        XCTAssertEqual(PendingSyncStore(suiteName: suite).pendingMatchIDs, [history[0].id])
+        XCTAssertEqual(history.first?.id, original, "the replayed ending is the same match, under the same id")
+        XCTAssertEqual(PendingSyncStore(suiteName: suite).pendingMatchIDs, [original])
     }
 
     func testPointCallbackRunsBeforeTheSnapshotIsWritten() throws {

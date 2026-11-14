@@ -177,7 +177,7 @@ final class StandaloneMatchSessionPlayersTests: XCTestCase {
 
         finishMatch()
         let second = try XCTUnwrap(session.undoableSavedMatchID)
-        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(first, second, "the id belongs to the match, so a replayed ending keeps it")
         XCTAssertEqual(playersStore.players(forSavedMatch: second)?.teamA, [mike, sarah])
     }
 

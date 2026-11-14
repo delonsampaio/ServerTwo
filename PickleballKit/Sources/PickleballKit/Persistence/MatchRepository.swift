@@ -23,6 +23,8 @@ public enum MatchRepositoryError: Error, Equatable {
 public struct ResumedMatch {
     public let match: PickleballMatch
     public let startedAt: Date
+    /// `nil` for a match saved before matches had ids.
+    public let matchID: UUID?
 }
 
 /// Wraps all SwiftData access for match persistence. UI code should never
@@ -52,8 +54,8 @@ public final class MatchRepository {
 
     // MARK: In-progress snapshot (crash recovery)
 
-    public func saveInProgressSnapshot(for match: PickleballMatch, startedAt: Date) throws {
-        let data = try JSONEncoder().encode(match.snapshot(startedAt: startedAt))
+    public func saveInProgressSnapshot(for match: PickleballMatch, startedAt: Date, matchID: UUID? = nil) throws {
+        let data = try JSONEncoder().encode(match.snapshot(startedAt: startedAt, matchID: matchID))
         try clearInProgressSnapshot()
         let record = InProgressGameState(updatedAt: Date(), snapshotData: data)
         modelContext.insert(record)
@@ -77,7 +79,7 @@ public final class MatchRepository {
             try clearInProgressSnapshot()
             return nil
         }
-        return ResumedMatch(match: match, startedAt: snapshot.startedAt)
+        return ResumedMatch(match: match, startedAt: snapshot.startedAt, matchID: snapshot.matchID)
     }
 
     public func clearInProgressSnapshot() throws {

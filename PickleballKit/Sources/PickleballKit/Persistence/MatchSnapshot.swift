@@ -19,6 +19,9 @@ public struct MatchSnapshot: Codable, Equatable, Sendable {
     public var gamesWonTeamA: Int
     public var gamesWonTeamB: Int
     public var currentGameIsCounted: Bool
+    /// The id every save of this match uses, created when it starts. `nil` for
+    /// a snapshot saved before matches had ids.
+    public var matchID: UUID?
 
     public init(
         startedAt: Date,
@@ -28,7 +31,8 @@ public struct MatchSnapshot: Codable, Equatable, Sendable {
         currentGame: GameSnapshot,
         gamesWonTeamA: Int,
         gamesWonTeamB: Int,
-        currentGameIsCounted: Bool
+        currentGameIsCounted: Bool,
+        matchID: UUID? = nil
     ) {
         self.startedAt = startedAt
         self.configuration = configuration
@@ -38,6 +42,7 @@ public struct MatchSnapshot: Codable, Equatable, Sendable {
         self.gamesWonTeamA = gamesWonTeamA
         self.gamesWonTeamB = gamesWonTeamB
         self.currentGameIsCounted = currentGameIsCounted
+        self.matchID = matchID
     }
 }
 
@@ -45,7 +50,7 @@ extension PickleballMatch {
     /// `startedAt` is caller-supplied (the match engine doesn't track wall-clock
     /// time) so it survives a crash-recovery round-trip for later use when the
     /// match is eventually saved to history.
-    public func snapshot(startedAt: Date) -> MatchSnapshot {
+    public func snapshot(startedAt: Date, matchID: UUID? = nil) -> MatchSnapshot {
         MatchSnapshot(
             startedAt: startedAt,
             configuration: configuration,
@@ -56,7 +61,8 @@ extension PickleballMatch {
             currentGame: MatchSnapshot.GameSnapshot(state: currentGame.state, history: currentGame.history),
             gamesWonTeamA: gamesWon(for: .teamA),
             gamesWonTeamB: gamesWon(for: .teamB),
-            currentGameIsCounted: currentGameIsCounted
+            currentGameIsCounted: currentGameIsCounted,
+            matchID: matchID
         )
     }
 

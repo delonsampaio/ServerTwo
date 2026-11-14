@@ -14,6 +14,9 @@ enum ActiveMatchControllerError: Error, Equatable {
 private struct ActiveMatchInfo {
     let match: PickleballMatch
     let startedAt: Date
+    /// Created when the match starts; every save of it uses it, so a match the
+    /// Watch also saved is recognised instead of saved twice.
+    let matchID: UUID
     let teamAName: String
     let teamBName: String
     /// Ids, never `SavedPlayer` objects — see `PendingMatchSetup`'s doc
@@ -76,6 +79,12 @@ final class ActiveMatchController {
     /// either Setup or live scoring.
     var pendingMatchSetup: PendingMatchSetup? {
         if case .staged(let setup) = lifecycleState { return setup }
+        return nil
+    }
+
+    /// The id the active match is saved under; `nil` when none is active.
+    var activeMatchID: UUID? {
+        if case .active(let info) = lifecycleState { return info.matchID }
         return nil
     }
 
@@ -242,6 +251,7 @@ final class ActiveMatchController {
         let info = ActiveMatchInfo(
             match: resumed.match,
             startedAt: resumed.startedAt,
+            matchID: resumed.matchID ?? UUID(),
             teamAName: userDefaults.string(forKey: Keys.activeTeamAName) ?? "Team A",
             teamBName: userDefaults.string(forKey: Keys.activeTeamBName) ?? "Team B",
             teamAPlayerIDs: storedPlayerIDs(forKey: Keys.activeTeamAPlayerIDs),
@@ -369,6 +379,7 @@ final class ActiveMatchController {
         let info = ActiveMatchInfo(
             match: match,
             startedAt: Date(),
+            matchID: UUID(),
             teamAName: setup.resolvedTeamAName,
             teamBName: setup.resolvedTeamBName,
             teamAPlayerIDs: setup.teamAPlayerIDs,
@@ -417,6 +428,9 @@ final class ActiveMatchController {
         let teamAPlayers = try repository.fetchSavedPlayers(ids: info.teamAPlayerIDs)
         let teamBPlayers = try repository.fetchSavedPlayers(ids: info.teamBPlayerIDs)
         let historyCountBeforeSave = currentHistoryCount()
+        // Already there (the Watch saved the same match and it was imported):
+        // the save returns that record, and it was counted when it was first saved.
+        let alreadySaved = (try? repository.fetchMatchRecord(id: info.matchID)) != nil
         let record = try repository.saveCompletedMatch(
             info.match,
             teamAName: info.teamAName,
@@ -424,9 +438,10 @@ final class ActiveMatchController {
             startedAt: info.startedAt,
             teamAPlayers: teamAPlayers,
             teamBPlayers: teamBPlayers,
-            gameCompletionDates: gameCompletionDates
+            gameCompletionDates: gameCompletionDates,
+            id: info.matchID
         )
-        recordCompletedMatchSaved(historyCountBeforeSave: historyCountBeforeSave)
+        if !alreadySaved { recordCompletedMatchSaved(historyCountBeforeSave: historyCountBeforeSave) }
         // Only after the save succeeded (it throws for a match that is not over,
         // so this is always a finished match): the final score lingers briefly,
         // since the system default would keep it on the Lock Screen for hours.
@@ -516,7 +531,7 @@ final class ActiveMatchController {
 
     private func persistSnapshot() {
         guard case .active(let info) = lifecycleState else { return }
-        try? repository.saveInProgressSnapshot(for: info.match, startedAt: info.startedAt)
+        try? repository.saveInProgressSnapshot(for: info.match, startedAt: info.startedAt, matchID: info.matchID)
     }
 }
 

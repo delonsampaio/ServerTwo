@@ -64,6 +64,9 @@ public final class StandaloneMatchSession {
     private let now: () -> Date
 
     private var startedAt = Date()
+    /// Created when the match starts and kept through a relaunch; every save
+    /// of the match uses it, so the phone can recognise a match it already has.
+    public private(set) var matchID = UUID()
     /// The players of the match in progress (empty: default team names).
     private var players = WatchMatchPlayers.empty
     /// Positional with `match.completedGames`; `nil` for games finished before
@@ -296,6 +299,7 @@ public final class StandaloneMatchSession {
         self.players = players.sliced(for: configuration.playMode)
         playersStore.setCurrentMatchPlayers(self.players)
         startedAt = now()
+        matchID = UUID()
         gameCompletionDates = []
         isGameOver = false
         sideSwitchNotice = nil
@@ -337,6 +341,7 @@ public final class StandaloneMatchSession {
         match = restored
         players = (playersStore.currentMatchPlayers ?? .empty).sliced(for: restored.configuration.playMode)
         startedAt = resumed.startedAt
+        matchID = resumed.matchID ?? UUID()
         gameCompletionDates = Array(repeating: nil, count: restored.completedGames.count)
         savedRecord = nil
         sideSwitchNotice = nil
@@ -509,7 +514,7 @@ public final class StandaloneMatchSession {
         // whereas the other order could leave a saved match nobody sends.
         // The players are written first for the same reason: a pending id must
         // never be visible without them.
-        let id = UUID()
+        let id = matchID
         playersStore.setPlayers(players, forSavedMatch: id)
         pendingSync.markPending(id)
         let record: MatchRecord
@@ -599,6 +604,6 @@ public final class StandaloneMatchSession {
 
     private func persistSnapshot() {
         guard let match else { return }
-        try? repository.saveInProgressSnapshot(for: match, startedAt: startedAt)
+        try? repository.saveInProgressSnapshot(for: match, startedAt: startedAt, matchID: matchID)
     }
 }

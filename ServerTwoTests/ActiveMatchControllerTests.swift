@@ -777,6 +777,72 @@ final class ActiveMatchControllerTests: XCTestCase {
         XCTAssertEqual(controller.match?.completedGames.count, 1)
         XCTAssertEqual(controller.gameCompletionDates.count, 1)
     }
+
+    // MARK: Match id (one id for every save of a match)
+
+    func testAMatchGetsAnIDWhenItStartsAndTheSnapshotKeepsIt() throws {
+        let container = try PersistenceContainer.makeInMemoryContainer()
+        let controller = ActiveMatchController(modelContext: ModelContext(container), userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        XCTAssertNil(controller.activeMatchID)
+        start(controller, teamAName: "A", teamBName: "B")
+
+        let id = try XCTUnwrap(controller.activeMatchID)
+        let reread = try MatchRepository(modelContext: ModelContext(container))
+            .loadInProgressMatch(proUnlocked: true, demoPointCap: nil)
+        XCTAssertEqual(reread?.matchID, id)
+    }
+
+    func testTheIDSurvivesARelaunch() throws {
+        let container = try PersistenceContainer.makeInMemoryContainer()
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let first = ActiveMatchController(modelContext: ModelContext(container), userDefaults: defaults)
+        start(first, matchFormat: .bestOfThree, teamAName: "A", teamBName: "B")
+        first.recordPoint(for: .teamA)
+
+        let relaunched = ActiveMatchController(modelContext: ModelContext(container), userDefaults: defaults)
+        relaunched.resumeIfNeeded()
+
+        XCTAssertEqual(relaunched.activeMatchID, first.activeMatchID)
+    }
+
+    func testFinishingSavesUnderTheMatchID() throws {
+        let (controller, _) = try makeController()
+        start(controller, teamAName: "A", teamBName: "B")
+        let id = try XCTUnwrap(controller.activeMatchID)
+        playOutGame(controller, winner: .teamA)
+
+        let record = try controller.finishMatch()
+
+        XCTAssertEqual(record.id, id)
+    }
+
+    func testFinishingAMatchThatIsAlreadySavedNeitherDuplicatesNorCountsItAgain() throws {
+        // The Watch finished the same match first and the phone imported it.
+        let container = try PersistenceContainer.makeInMemoryContainer()
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let controller = ActiveMatchController(modelContext: ModelContext(container), userDefaults: defaults)
+        start(controller, teamAName: "A", teamBName: "B")
+        let id = try XCTUnwrap(controller.activeMatchID)
+        let importedCopy = PickleballMatch(
+            configuration: GameConfiguration(), matchFormat: .bestOfOne,
+            firstServingTeam: .teamA, proUnlocked: true, demoPointCap: nil
+        )
+        var taps = 0
+        while !importedCopy.isMatchOver, taps < 200 {
+            importedCopy.recordPoint(for: .teamA)
+            taps += 1
+        }
+        let repository = MatchRepository(modelContext: ModelContext(container))
+        try repository.saveCompletedMatch(importedCopy, teamAName: "A", teamBName: "B", startedAt: Date(), id: id)
+        playOutGame(controller, winner: .teamA)
+
+        let record = try controller.finishMatch()
+
+        XCTAssertEqual(record.id, id)
+        XCTAssertEqual(try repository.fetchMatchHistory().count, 1)
+        XCTAssertEqual(defaults.integer(forKey: ActiveMatchController.Keys.lifetimeCompletedMatchCount), 0,
+                       "counted once, where it was first saved")
+    }
 }
 
 /// Per-game "partners started the other way round" overrides for the court
