@@ -8,19 +8,20 @@ final class ScoringLayoutPreferenceTests: XCTestCase {
         return UserDefaults(suiteName: suite)!
     }
 
-    func testDefaultsToStacked() {
-        XCTAssertEqual(ScoringLayoutPreference.current(userDefaults: makeDefaults()), .stacked)
+    func testDefaultsToSideBySide() {
+        XCTAssertEqual(ScoringLayoutPreference.current(userDefaults: makeDefaults()), .sideBySide)
+        XCTAssertEqual(ScoringLayoutPreference.defaultLayout, .sideBySide)
     }
 
-    func testRemembersSideBySide() {
+    func testStackedStaysWhenSomeoneChoseIt() {
         let defaults = makeDefaults()
-        defaults.set(ScoringLayout.sideBySide.rawValue, forKey: ScoringLayoutPreference.key)
-        XCTAssertEqual(ScoringLayoutPreference.current(userDefaults: defaults), .sideBySide)
+        defaults.set(ScoringLayout.stacked.rawValue, forKey: ScoringLayoutPreference.key)
+        XCTAssertEqual(ScoringLayoutPreference.current(userDefaults: defaults), .stacked)
     }
 
-    func testAnUnknownStoredValueFallsBackToStacked() {
+    func testAnUnknownStoredValueFallsBackToTheDefault() {
         let defaults = makeDefaults()
         defaults.set("diagonal", forKey: ScoringLayoutPreference.key)
-        XCTAssertEqual(ScoringLayoutPreference.current(userDefaults: defaults), .stacked)
+        XCTAssertEqual(ScoringLayoutPreference.current(userDefaults: defaults), ScoringLayoutPreference.defaultLayout)
     }
 }

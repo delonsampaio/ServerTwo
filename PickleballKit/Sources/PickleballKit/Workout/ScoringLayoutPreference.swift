@@ -9,11 +9,14 @@ public enum ScoringLayout: String, CaseIterable, Sendable {
 }
 
 /// The "Layout" picker in the Watch's Rules sheet; the views bind to `key`
-/// with `@AppStorage`. Stacked unless the player chose otherwise.
+/// with `@AppStorage`. Side by side unless the player chose otherwise: the
+/// thicker tap target was easier to hit in use. Someone who picked Stacked
+/// keeps it (a stored choice is never overwritten by the default).
 public enum ScoringLayoutPreference {
     public static let key = "watchScoringLayout"
+    public static let defaultLayout = ScoringLayout.sideBySide
 
     public static func current(userDefaults: UserDefaults = .standard) -> ScoringLayout {
-        userDefaults.string(forKey: key).flatMap(ScoringLayout.init(rawValue:)) ?? .stacked
+        userDefaults.string(forKey: key).flatMap(ScoringLayout.init(rawValue:)) ?? defaultLayout
     }
 }

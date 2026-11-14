@@ -1,16 +1,17 @@
 import SwiftUI
 import PickleballKit
 
-/// Two stacked, full-width tap zones (Team A on top, Team B below) and a
-/// dedicated Undo button. Stacked rather than side by side so each zone is as
-/// wide as the screen and a big score still fits at the largest text sizes.
+/// Two big tap zones and a dedicated Undo button. Side by side (the default:
+/// thicker targets, easier to hit) puts Team A on the left and Team B on the
+/// right; stacked puts them one above the other, each as wide as the screen,
+/// which suits long names and the largest text sizes (Rules > Layout).
 struct ScoringView: View {
     let session: StandaloneMatchSession
     let workout: WorkoutController
 
     @State private var confirmingEnd = false
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
-    @AppStorage(ScoringLayoutPreference.key) private var layout = ScoringLayout.stacked
+    @AppStorage(ScoringLayoutPreference.key) private var layout = ScoringLayoutPreference.defaultLayout
 
     var body: some View {
         Group {
