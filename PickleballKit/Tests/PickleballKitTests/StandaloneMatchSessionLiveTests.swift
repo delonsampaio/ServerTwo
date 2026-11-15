@@ -273,6 +273,17 @@ final class StandaloneMatchSessionLiveTests: XCTestCase {
         XCTAssertFalse(b.session.isActive)
     }
 
+    func testAnOfferForAMatchThatEndsBeforeItIsFollowedIsWithdrawn() {
+        startOnA()
+        deliver(from: a, to: b)
+        XCTAssertNotNil(b.session.followOffer)
+
+        a.session.abandon()
+        deliver(from: a, to: b)
+
+        XCTAssertNil(b.session.followOffer)
+    }
+
     // MARK: Relaunch
 
     func testAFollowerCarriesOnAfterARelaunch() throws {

@@ -29,6 +29,10 @@ final class LiveActivityController {
     /// The user's "Live Activity" switch in Settings. A closure (not a copied
     /// value) so every decision sees the current setting, like the announcer's.
     private let isEnabled: @MainActor () -> Bool
+    /// Whether the app is in the foreground. ActivityKit only lets an app START
+    /// an activity from the foreground; updating or ending a running one works
+    /// from the short background wakes WatchConnectivity gives a followed match.
+    private let isAppActive: @MainActor () -> Bool
     private var handle: (any LiveActivityHandle)?
     /// Whether a match is currently being mirrored. Stays true when the first
     /// request failed or Live Activities were off, so one later attempt is
@@ -48,11 +52,13 @@ final class LiveActivityController {
     init(
         host: any LiveActivityHosting,
         now: @escaping () -> Date = Date.init,
-        isEnabled: @escaping @MainActor () -> Bool = { true }
+        isEnabled: @escaping @MainActor () -> Bool = { true },
+        isAppActive: @escaping @MainActor () -> Bool = { true }
     ) {
         self.host = host
         self.now = now
         self.isEnabled = isEnabled
+        self.isAppActive = isAppActive
     }
 
     /// A new match became active: end any leftover activity, then start one.
@@ -196,9 +202,11 @@ final class LiveActivityController {
     }
 
     /// Runs inside the serial chain. A swipe-dismissed activity still has a
-    /// handle, so it never lands here: only "never started" does.
+    /// handle, so it never lands here: only "never started" does. Not while the
+    /// app is in the background: the request would fail and spend the only
+    /// retry, which `retryIfNeeded` needs when the app is opened.
     private func retryStart(with state: State) {
-        guard isDriving, handle == nil, retriesLeft > 0, let attributes, canStartActivities else { return }
+        guard isDriving, handle == nil, retriesLeft > 0, let attributes, canStartActivities, isAppActive() else { return }
         retriesLeft -= 1
         handle = startActivity(attributes: attributes, state: state)
     }

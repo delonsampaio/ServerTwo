@@ -31,7 +31,9 @@ struct MyApp: App {
         let settings = AppSettings()
         let liveActivity = LiveActivityController(
             host: MyApp.makeLiveActivityHost(),
-            isEnabled: { settings.liveActivityEnabled }
+            isEnabled: { settings.liveActivityEnabled },
+            // Starting an activity needs the foreground; see LiveActivityController.
+            isAppActive: { UIApplication.shared.applicationState == .active }
         )
         self.liveActivity = liveActivity
         let controller = ActiveMatchController(modelContext: ModelContext(container), liveActivity: liveActivity)

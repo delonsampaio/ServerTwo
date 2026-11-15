@@ -17,6 +17,8 @@ struct SettingsView: View {
 
     private static let watchLayoutCaption = "How the two score buttons sit on your Apple Watch: next to each other (thicker buttons) or one above the other (room for long names). Changing it here changes the Watch, and Rules > Layout on the Watch changes it here. The latest change wins."
 
+    private static let liveMatchCaption = "A match you score on the iPhone or the Apple Watch shows live on the other while they are in range. Start it on one, then tap Follow on the other. If both change the score at the same moment, the latest change wins and the other device says so. A match started on the Watch appears on the Lock Screen once you open Server Two or tap Follow."
+
     /// Shows the Watch's layout (side by side until someone chooses); choosing
     /// stamps the time and sends it to the Watch right away.
     private var watchLayoutBinding: Binding<ScoringLayout> {
@@ -102,7 +104,7 @@ struct SettingsView: View {
 
             Section(
                 header: Text("Apple Watch").foregroundStyle(Color.secondaryText),
-                footer: Text(Self.watchLayoutCaption)
+                footer: Text(Self.watchLayoutCaption + "\n\n" + Self.liveMatchCaption)
                     .foregroundStyle(Color.secondaryText)
                     // Spoken once, as the picker's hint.
                     .accessibilityHidden(true)

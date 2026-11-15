@@ -230,6 +230,39 @@ final class ActiveMatchControllerLiveTests: XCTestCase {
         XCTAssertNotEqual(phone.activeMatchID, mine)
     }
 
+    // MARK: Ended and cancelled edge cases
+
+    func testAnOfferForAMatchThatEndsBeforeItIsFollowedIsWithdrawn() throws {
+        startOnWatch(format: .bestOfOne)
+        toPhone()
+        XCTAssertNotNil(phone.followOffer)
+
+        watch.abandon()
+        toPhone()
+
+        XCTAssertNil(phone.followOffer, "the Watch cancelled it; nothing left to follow")
+    }
+
+    func testTheCachedContextOfAFinishedMatchNeverOffersItAgain() throws {
+        startOnWatch(format: .bestOfOne)
+        let early = try XCTUnwrap(watchOut.items.first)
+        toPhone(); phone.acceptFollow()
+        watch.abandon(); settle()
+        XCTAssertNil(phone.match)
+
+        phone.receiveLive(early)   // the system hands the phone the Watch's old context again
+
+        XCTAssertNil(phone.followOffer)
+        XCTAssertNil(phone.match)
+    }
+
+    func testTheStateTheWatchReadsAfterTheMatchEndedHasNoLiveMatch() throws {
+        try startOnPhone()
+        toWatch(); watch.acceptFollow()
+        phone.cancelActiveMatch()
+        XCTAssertNil(phone.replicator?.state, "so the context pushed to the Watch no longer carries the match")
+    }
+
     // MARK: Conflicts and relaunch
 
     func testBothDevicesScoringAtOnceConvergesAndOnlyTheLoserIsTold() throws {

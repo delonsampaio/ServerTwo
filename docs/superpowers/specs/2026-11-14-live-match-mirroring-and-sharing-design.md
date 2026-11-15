@@ -1,6 +1,6 @@
 # Live match: mirroring phone and Watch, then sharing with other people
 
-Status: approved 2026-11-14; building. Progress is tracked in the plan next to this spec.
+Status: phase 1 (mirroring) built 2026-11-14, awaiting device checks (see the device checklist next to the plan). Phase 2 (sharing) not started.
 
 ## Intent
 

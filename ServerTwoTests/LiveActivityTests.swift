@@ -492,6 +492,38 @@ final class LiveActivityControllerTests: XCTestCase {
         XCTAssertEqual(host.updates, [.update(handle: 0, state(a: 2))])
     }
 
+    func testTheRetryIsNotSpentWhileTheAppIsNotActive() async {
+        // A match followed from the Watch is updated by a short background wake
+        // of the phone app; ActivityKit refuses to START an activity there.
+        var appIsActive = false
+        let host = RecordingLiveActivityHost()
+        let controller = LiveActivityController(host: host, isAppActive: { appIsActive })
+        host.failRequests = true
+        controller.begin(attributes: attributes, state: state())      // fails (not in the foreground)
+        controller.update(state(a: 1))                                 // a background wake: no attempt, no retry used
+        controller.update(state(a: 2))
+        await controller.waitUntilIdle()
+        XCTAssertEqual(host.requests.count, 1)
+
+        appIsActive = true
+        host.failRequests = false
+        controller.retryIfNeeded()                                     // the app is opened: the retry is still there
+        await controller.waitUntilIdle()
+        XCTAssertEqual(host.requests.count, 2)
+        XCTAssertEqual(host.running.count, 1)
+    }
+
+    func testBackgroundUpdatesStillReachARunningActivity() async {
+        var appIsActive = true
+        let host = RecordingLiveActivityHost()
+        let controller = LiveActivityController(host: host, isAppActive: { appIsActive })
+        controller.begin(attributes: attributes, state: state())
+        appIsActive = false
+        controller.update(state(a: 1))
+        await controller.waitUntilIdle()
+        XCTAssertEqual(host.updates, [.update(handle: 0, state(a: 1))], "only STARTING needs the foreground")
+    }
+
     func testActivitiesTurnedOnMidMatchStartOnTheNextUpdate() async {
         let (controller, host) = makeController()
         host.areActivitiesEnabled = false
