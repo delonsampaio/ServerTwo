@@ -19,10 +19,14 @@ private struct ActiveMatchInfo {
     let matchID: UUID
     let teamAName: String
     let teamBName: String
-    /// Ids, never `SavedPlayer` objects — see `PendingMatchSetup`'s doc
-    /// comment for why.
-    let teamAPlayerIDs: [UUID]
-    let teamBPlayerIDs: [UUID]
+    /// References (a saved player's id and name, or just a name typed on the
+    /// Watch), never `SavedPlayer` objects — see `PendingMatchSetup`'s doc
+    /// comment for why. They become saved players when the match is saved.
+    let teamAPlayers: [SyncedPlayerRef]
+    let teamBPlayers: [SyncedPlayerRef]
+
+    var teamAPlayerIDs: [UUID] { teamAPlayers.compactMap(\.savedPlayerID) }
+    var teamBPlayerIDs: [UUID] { teamBPlayers.compactMap(\.savedPlayerID) }
 }
 
 /// The match lifecycle end to end: nothing going on, a setup staged but
@@ -56,6 +60,11 @@ final class ActiveMatchController {
         /// resumed match can still be attributed to its saved players.
         static let activeTeamAPlayerIDs = "activeMatchTeamAPlayerIDs"
         static let activeTeamBPlayerIDs = "activeMatchTeamBPlayerIDs"
+        /// The players as references (JSON), which keep a name that has no
+        /// saved player yet. The id keys above are only read for a match saved
+        /// before these existed.
+        static let activeTeamAPlayers = "activeMatchTeamAPlayers"
+        static let activeTeamBPlayers = "activeMatchTeamBPlayers"
         /// `[String: Bool]` (game index as a string -> explicit swap flag) per
         /// team; see `StartingSideOverrides`.
         static let activeTeamAStartingSidesSwapped = "activeMatchTeamAStartingSidesSwapped"
@@ -254,13 +263,45 @@ final class ActiveMatchController {
             matchID: resumed.matchID ?? UUID(),
             teamAName: userDefaults.string(forKey: Keys.activeTeamAName) ?? "Team A",
             teamBName: userDefaults.string(forKey: Keys.activeTeamBName) ?? "Team B",
-            teamAPlayerIDs: storedPlayerIDs(forKey: Keys.activeTeamAPlayerIDs),
-            teamBPlayerIDs: storedPlayerIDs(forKey: Keys.activeTeamBPlayerIDs)
+            teamAPlayers: storedPlayers(refsKey: Keys.activeTeamAPlayers, idsKey: Keys.activeTeamAPlayerIDs),
+            teamBPlayers: storedPlayers(refsKey: Keys.activeTeamBPlayers, idsKey: Keys.activeTeamBPlayerIDs)
         )
         lifecycleState = .active(info)
         gameCompletionDates = Array(repeating: nil, count: resumed.match.completedGames.count)
         restoreStartingSideOverrides()
         liveActivity.resume(attributes: liveActivityAttributes(for: info), state: .init(match: info.match))
+        attachReplicatorToActiveMatch()
+    }
+
+    /// Carries on from the stored shared version and lets the Watch catch up;
+    /// with none stored (a match from before mirroring) announces the match.
+    /// Called when a match is resumed and again when the replicator is set,
+    /// because the controller resumes inside `init`, before the app has one.
+    private func attachReplicatorToActiveMatch() {
+        guard let replicator, case .active(let info) = lifecycleState else { return }
+        if let stored = replicator.restore(), stored.matchID == info.matchID {
+            replicator.resend()
+        } else {
+            broadcastBegin(info)
+        }
+    }
+
+    /// The players as saved with the match: references, or for a match saved
+    /// before references existed, the saved players its ids still find.
+    private func storedPlayers(refsKey: String, idsKey: String) -> [SyncedPlayerRef] {
+        if let data = userDefaults.data(forKey: refsKey),
+           let refs = try? JSONDecoder().decode([SyncedPlayerRef].self, from: data) {
+            return refs
+        }
+        return playerRefs(for: storedPlayerIDs(forKey: idsKey))
+    }
+
+    private func playerRefs(for ids: [UUID]) -> [SyncedPlayerRef] {
+        ((try? repository.fetchSavedPlayers(ids: ids)) ?? []).map { SyncedPlayerRef(savedPlayerID: $0.id, name: $0.name) }
+    }
+
+    private func storePlayers(_ refs: [SyncedPlayerRef], forKey key: String) {
+        if let data = try? JSONEncoder().encode(refs) { userDefaults.set(data, forKey: key) }
     }
 
     /// Invalid strings are ignored. A player deleted since the match began is
@@ -336,6 +377,8 @@ final class ActiveMatchController {
         userDefaults.removeObject(forKey: Keys.activeTeamBName)
         userDefaults.removeObject(forKey: Keys.activeTeamAPlayerIDs)
         userDefaults.removeObject(forKey: Keys.activeTeamBPlayerIDs)
+        userDefaults.removeObject(forKey: Keys.activeTeamAPlayers)
+        userDefaults.removeObject(forKey: Keys.activeTeamBPlayers)
     }
 
     /// Captures everything Setup decided except who serves first —
@@ -368,6 +411,10 @@ final class ActiveMatchController {
         userDefaults.set(setup.resolvedTeamBName, forKey: Keys.activeTeamBName)
         userDefaults.set(setup.teamAPlayerIDs.map(\.uuidString), forKey: Keys.activeTeamAPlayerIDs)
         userDefaults.set(setup.teamBPlayerIDs.map(\.uuidString), forKey: Keys.activeTeamBPlayerIDs)
+        let teamARefs = playerRefs(for: setup.teamAPlayerIDs)
+        let teamBRefs = playerRefs(for: setup.teamBPlayerIDs)
+        storePlayers(teamARefs, forKey: Keys.activeTeamAPlayers)
+        storePlayers(teamBRefs, forKey: Keys.activeTeamBPlayers)
 
         let match = PickleballMatch(
             configuration: setup.configuration,
@@ -382,41 +429,52 @@ final class ActiveMatchController {
             matchID: UUID(),
             teamAName: setup.resolvedTeamAName,
             teamBName: setup.resolvedTeamBName,
-            teamAPlayerIDs: setup.teamAPlayerIDs,
-            teamBPlayerIDs: setup.teamBPlayerIDs
+            teamAPlayers: teamARefs,
+            teamBPlayers: teamBRefs
         )
         lifecycleState = .active(info)
         gameCompletionDates = []
         persistSnapshot()
         liveActivity.begin(attributes: liveActivityAttributes(for: info), state: .init(match: match))
+        broadcastBegin(info)
     }
 
     func recordPoint(for team: Team) {
+        lastChangeWasRemote = false
         match?.recordPoint(for: team)
         syncGameCompletionDates()
         persistSnapshot()
         pushLiveActivityUpdate()
+        broadcastChange()
     }
 
     func undo() {
+        lastChangeWasRemote = false
         match?.undo()
         syncGameCompletionDates()
         persistSnapshot()
         pushLiveActivityUpdate()
+        broadcastChange()
     }
 
     func correctScores(teamA: Int, teamB: Int) {
+        lastChangeWasRemote = false
         match?.correctScores(teamA: teamA, teamB: teamB)
         syncGameCompletionDates()
         persistSnapshot()
         pushLiveActivityUpdate()
+        broadcastChange()
     }
 
     @discardableResult
     func requestTimeout(for team: Team) -> Bool {
         guard let match else { return false }
+        lastChangeWasRemote = false
         let started = match.requestTimeout(for: team)
-        if started { persistSnapshot() }
+        if started {
+            persistSnapshot()
+            broadcastChange()
+        }
         return started
     }
 
@@ -425,8 +483,10 @@ final class ActiveMatchController {
         guard case .active(let info) = lifecycleState else {
             throw ActiveMatchControllerError.noActiveMatch
         }
-        let teamAPlayers = try repository.fetchSavedPlayers(ids: info.teamAPlayerIDs)
-        let teamBPlayers = try repository.fetchSavedPlayers(ids: info.teamBPlayerIDs)
+        // A name typed on the Watch becomes a saved player here; a player
+        // deleted since the match began stays deleted.
+        let teamAPlayers = try repository.resolvePlayers(info.teamAPlayers)
+        let teamBPlayers = try repository.resolvePlayers(info.teamBPlayers)
         let historyCountBeforeSave = currentHistoryCount()
         // Already there (the Watch saved the same match and it was imported):
         // the save returns that record, and it was counted when it was first saved.
@@ -449,6 +509,8 @@ final class ActiveMatchController {
             finalState: .init(match: info.match),
             dismissal: .afterDelay(LiveActivityController.finishedDismissalDelay)
         )
+        broadcastChange(phase: .ended)
+        replicator?.stop()
         lifecycleState = .idle
         clearStoredActiveMatchDetails()
         return record
@@ -471,6 +533,8 @@ final class ActiveMatchController {
             teamAPlayerIDs: info.teamAPlayerIDs,
             teamBPlayerIDs: info.teamBPlayerIDs
         )
+        broadcastChange(phase: .cancelled)
+        replicator?.stop()
         lifecycleState = .idle
         gameCompletionDates = []
         clearStoredActiveMatchDetails()
@@ -483,6 +547,7 @@ final class ActiveMatchController {
     /// guaranteed-clean slate regardless of what a previous run or app
     /// session left behind.
     func clearAnyInProgressMatchForTesting() {
+        replicator?.stop()
         lifecycleState = .idle
         liveActivity.end(finalState: nil, dismissal: .immediate)
         clearStoredActiveMatchDetails()
@@ -527,6 +592,145 @@ final class ActiveMatchController {
     private func pushLiveActivityUpdate() {
         guard case .active(let info) = lifecycleState else { return }
         liveActivity.update(.init(match: info.match))
+    }
+
+    // MARK: Live mirroring
+
+    /// This phone's side of a mirrored match, set by the app. Without one the
+    /// controller is standalone, exactly as before.
+    var replicator: LiveMatchReplicator? {
+        didSet { attachReplicatorToActiveMatch() }
+    }
+    /// A live match on the Watch that this phone may join; Home shows it with
+    /// Follow and Not now. Nothing joins without `acceptFollow()`.
+    private(set) var followOffer: LiveMatchState?
+    /// Set when this phone's own change was replaced by the Watch's (both
+    /// changed the match at once); the scoring screen shows it for a moment.
+    private(set) var remoteChangeNote: String?
+    /// True after a change that came from the Watch and until the next one made
+    /// here, so a point scored on the Watch does not buzz the phone in a pocket.
+    private(set) var lastChangeWasRemote = false
+    private var declinedLiveMatchIDs: Set<UUID> = []
+
+    func clearRemoteChangeNote() {
+        remoteChangeNote = nil
+    }
+
+    /// A live match state arrived from the Watch (an immediate message, or the
+    /// context it last kept).
+    func receiveLive(_ incoming: LiveMatchState) {
+        guard let replicator, !declinedLiveMatchIDs.contains(incoming.matchID) else { return }
+        if followOffer?.matchID == incoming.matchID, incoming.phase != .live { followOffer = nil }
+        switch replicator.receive(incoming) {
+        case .ignored:
+            break
+        case .offerFollow(let state):
+            followOffer = state
+        case .apply(let state, let replacedMyChanges):
+            applyRemote(state)
+            if replacedMyChanges { remoteChangeNote = "Updated from the Watch" }
+        }
+    }
+
+    /// Joins the offered match. A match already under way here (or a staged
+    /// setup) is ended first; the screen asks before calling this.
+    func acceptFollow() {
+        guard let offer = followOffer else { return }
+        followOffer = nil
+        adopt(offer)
+    }
+
+    func declineFollow() {
+        if let offer = followOffer { declinedLiveMatchIDs.insert(offer.matchID) }
+        followOffer = nil
+    }
+
+    private func adopt(_ state: LiveMatchState) {
+        switch lifecycleState {
+        case .active: cancelActiveMatch()
+        case .staged: cancelPendingMatch()
+        case .idle: break
+        }
+        startingSideOverrides = StartingSideOverrides()
+        persistStartingSideOverrides()
+        let joined = PickleballMatch(resuming: state.snapshot, proUnlocked: proUnlocked, demoPointCap: nil)
+        let info = ActiveMatchInfo(
+            match: joined, startedAt: state.snapshot.startedAt, matchID: state.matchID,
+            teamAName: state.teamAName, teamBName: state.teamBName,
+            teamAPlayers: state.teamAPlayers, teamBPlayers: state.teamBPlayers
+        )
+        userDefaults.set(state.teamAName, forKey: Keys.activeTeamAName)
+        userDefaults.set(state.teamBName, forKey: Keys.activeTeamBName)
+        storePlayers(state.teamAPlayers, forKey: Keys.activeTeamAPlayers)
+        storePlayers(state.teamBPlayers, forKey: Keys.activeTeamBPlayers)
+        lifecycleState = .active(info)
+        gameCompletionDates = Self.aligned(state.gameCompletionDates, to: joined.completedGames.count)
+        lastChangeWasRemote = true
+        persistSnapshot()
+        liveActivity.begin(attributes: liveActivityAttributes(for: info), state: .init(match: joined))
+        replicator?.follow(state)
+        onDemoStateChanged?()
+    }
+
+    /// Takes in the Watch's state of the match this phone is in, in place: the
+    /// scoring screen keeps its sheets and prompts, and works out Game Over and
+    /// Switch sides itself from the new state.
+    private func applyRemote(_ state: LiveMatchState) {
+        guard case .active(let info) = lifecycleState, state.matchID == info.matchID else { return }
+        switch state.phase {
+        case .ended:
+            endRemotely(info, cancelled: false)
+        case .cancelled:
+            endRemotely(info, cancelled: true)
+        case .live:
+            guard info.match.apply(state.snapshot, proUnlocked: proUnlocked, demoPointCap: nil) else { return }
+            lastChangeWasRemote = true
+            gameCompletionDates = Self.aligned(state.gameCompletionDates, to: info.match.completedGames.count)
+            persistSnapshot()
+            pushLiveActivityUpdate()
+        }
+    }
+
+    /// The Watch finished or cancelled the match. A finished one is not saved
+    /// here: the device that finished it saved it, and the phone gets it through
+    /// the Watch sync (recognised by its id).
+    private func endRemotely(_ info: ActiveMatchInfo, cancelled: Bool) {
+        replicator?.stop()
+        lifecycleState = .idle
+        gameCompletionDates = []
+        clearStoredActiveMatchDetails()
+        try? repository.clearInProgressSnapshot()
+        if cancelled {
+            liveActivity.end(finalState: nil, dismissal: .immediate)
+        } else {
+            liveActivity.end(
+                finalState: .init(match: info.match),
+                dismissal: .afterDelay(LiveActivityController.finishedDismissalDelay)
+            )
+        }
+    }
+
+    private static func aligned(_ dates: [Date?], to count: Int) -> [Date?] {
+        if dates.count >= count { return Array(dates.prefix(count)) }
+        return dates + Array(repeating: Date(), count: count - dates.count)
+    }
+
+    private func broadcastBegin(_ info: ActiveMatchInfo) {
+        replicator?.begin(
+            matchID: info.matchID,
+            snapshot: info.match.snapshot(startedAt: info.startedAt, matchID: info.matchID),
+            teamAName: info.teamAName, teamBName: info.teamBName,
+            teamAPlayers: info.teamAPlayers, teamBPlayers: info.teamBPlayers,
+            gameCompletionDates: gameCompletionDates
+        )
+    }
+
+    private func broadcastChange(phase: LiveMatchPhase? = nil) {
+        guard case .active(let info) = lifecycleState, let replicator else { return }
+        replicator.localChange(
+            snapshot: info.match.snapshot(startedAt: info.startedAt, matchID: info.matchID),
+            gameCompletionDates: gameCompletionDates, phase: phase
+        )
     }
 
     private func persistSnapshot() {

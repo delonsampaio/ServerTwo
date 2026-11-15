@@ -42,6 +42,26 @@ struct ScoringView: View {
     // accessibility tree yet when it happens.
     @AccessibilityFocusState private var finishMatchFocused: Bool
 
+    /// "Updated from the Watch": both devices changed the match at once and the
+    /// Watch's change was kept. Shown for a few seconds and announced to VoiceOver.
+    @ViewBuilder
+    private var remoteChangeBanner: some View {
+        if let note = activeMatchController.remoteChangeNote {
+            Text(note)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.thinMaterial, in: Capsule())
+                .padding(.top, 8)
+                .allowsHitTesting(false)
+                .task(id: note) {
+                    AccessibilityNotification.Announcement(note).post()
+                    try? await Task.sleep(for: .seconds(3))
+                    activeMatchController.clearRemoteChangeNote()
+                }
+        }
+    }
+
     var body: some View {
         Group {
             if let match = activeMatchController.match {
@@ -122,6 +142,7 @@ struct ScoringView: View {
                 .onAppear { correctionSheetOnScreen = true }
             }
         }
+        .overlay(alignment: .top) { remoteChangeBanner }
         .onAppear {
             guard !didSeedSideSwitchTracker else { return }
             didSeedSideSwitchTracker = seedSideSwitchTracker()
@@ -338,7 +359,8 @@ struct ScoringView: View {
             // below stays silent for them. Attached once here (not per card):
             // both cards see the serve change and would each buzz.
             .sensoryFeedback(.impact(weight: .light), trigger: AnnouncementSnapshot(match: match)) { old, new in
-                appSettings.hapticsEnabled && ServeChangeHaptic.shouldFire(old: old, new: new)
+                appSettings.hapticsEnabled && !activeMatchController.lastChangeWasRemote
+                    && ServeChangeHaptic.shouldFire(old: old, new: new)
             }
 
             // Hidden once the match is decided — there's no more play left to
@@ -484,7 +506,7 @@ struct ScoringView: View {
         // to actual score increases, so an unrelated re-render or an undo
         // doesn't buzz.
         .sensoryFeedback(.impact, trigger: score) { oldValue, newValue in
-            appSettings.hapticsEnabled && newValue > oldValue
+            appSettings.hapticsEnabled && !activeMatchController.lastChangeWasRemote && newValue > oldValue
         }
         .disabled(match.isMatchOver)
         .accessibilityElement(children: .ignore)

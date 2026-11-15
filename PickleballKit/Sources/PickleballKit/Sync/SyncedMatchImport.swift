@@ -356,6 +356,28 @@ extension MatchRepository {
         }
     }
 
+    /// The saved players for a match's player references, when the phone saves a
+    /// match it did not start (one followed from the Watch). A reference with an
+    /// id is that player, or skipped when the player has since been deleted (a
+    /// deleted player is not brought back); one without an id (a name typed on
+    /// the Watch) matches an existing player by name, ignoring case, or becomes
+    /// a new one. New players are inserted, not saved: they go in with the match.
+    public func resolvePlayers(_ refs: [SyncedPlayerRef]) throws -> [SavedPlayer] {
+        var working = try fetchAllSavedPlayers()
+        var resolved: [SavedPlayer] = []
+        for ref in refs {
+            if let id = ref.savedPlayerID {
+                if let known = working.first(where: { $0.id == id }) { resolved.append(known) }
+                continue
+            }
+            guard let name = PlayerNameRules.truncated(ref.name) else { continue }
+            resolved.append(resolveSyncedPlayer(SyncedPlayerRef(name: name), working: &working))
+        }
+        return resolved.reduce(into: []) { result, player in
+            if !result.contains(where: { $0.id == player.id }) { result.append(player) }
+        }
+    }
+
     /// A known id is trusted, even if the player was renamed since the Watch
     /// last heard (the Watch cannot edit a picked name, and matching the old
     /// name could attach the wrong "Mike"). A missing or unknown id falls back

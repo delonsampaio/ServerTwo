@@ -55,7 +55,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertNil(AppSettings(userDefaults: defaults).watchScoringLayout)
     }
 
-    func testAChoiceFromTheWatchIsAppliedWhenNewerAndRemembered() {
+    func testAChoiceFromTheWatchIsAppliedWhenNewerAndRemembered() throws {
         let defaults = freshDefaults()
         let settings = AppSettings(userDefaults: defaults)
         settings.watchScoringLayout = .sideBySide
@@ -64,7 +64,10 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(settings.applyWatchChoice(later))
 
         XCTAssertEqual(settings.watchScoringLayout, .stacked)
-        XCTAssertEqual(AppSettings(userDefaults: defaults).watchLayoutChoice, later)
+        let remembered = try XCTUnwrap(AppSettings(userDefaults: defaults).watchLayoutChoice)
+        XCTAssertEqual(remembered.layout, later.layout)
+        // Saved as seconds and read back, so compare the time with a tolerance.
+        XCTAssertEqual(remembered.changedAt.timeIntervalSince1970, later.changedAt.timeIntervalSince1970, accuracy: 0.001)
     }
 
     func testAnOlderChoiceFromTheWatchIsIgnored() {

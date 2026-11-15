@@ -28,13 +28,61 @@ struct HomeView: View {
     @State private var selectedQuickStartPlayers: [SavedPlayer] = []
     @State private var loadError: Error?
     @State private var isShowingPaywall = false
+    @State private var isConfirmingFollow = false
     // Bumped after Edit Players saved; see `refreshAfterPlayersEdited`.
     @State private var editRevision = 0
+
+    /// A match being scored on the Apple Watch, with its score so far and the
+    /// choice to join it. Nothing is joined until Follow is tapped.
+    private func followCard(_ offer: LiveMatchState) -> some View {
+        let match = PickleballMatch(resuming: offer.snapshot, proUnlocked: true, demoPointCap: nil)
+        let score = "\(match.currentGame.state.teamAScore)–\(match.currentGame.state.teamBScore)"
+        let hasOwnMatch = activeMatchController.match != nil
+        return VStack(alignment: .leading, spacing: 8) {
+            Label("Match in progress on your Watch", systemImage: "applewatch")
+                .font(.subheadline.weight(.semibold))
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(offer.teamAName) vs \(offer.teamBName)")
+                    .foregroundStyle(Color.secondaryText)
+                Spacer(minLength: 8)
+                Text(score)
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
+            }
+            HStack(spacing: 12) {
+                Button(hasOwnMatch ? "Switch to It" : "Follow") {
+                    if hasOwnMatch {
+                        isConfirmingFollow = true
+                    } else {
+                        activeMatchController.acceptFollow()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("Follow Match")
+                Button("Not Now") { activeMatchController.declineFollow() }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("Not Now")
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .confirmationDialog("End your match and follow the Watch?", isPresented: $isConfirmingFollow, titleVisibility: .visible) {
+            Button("End My Match and Follow", role: .destructive) { activeMatchController.acceptFollow() }
+            Button("Keep My Match", role: .cancel) {}
+        } message: {
+            Text("Your match on this iPhone ends and is not saved.")
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 16) {
+                    if let offer = activeMatchController.followOffer {
+                        followCard(offer)
+                    }
                     // `hasBeenDeleted`: a delete from another tab can leave this body
                     // running once more with the just-deleted record still in
                     // `matches`; reading its properties (the card and the Pro

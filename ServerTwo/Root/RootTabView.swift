@@ -59,6 +59,11 @@ struct RootTabView: View {
             .tabItem { Label("Settings", systemImage: "gear") }
             .tag(AppTab.settings)
         }
+        // Following a match from Home (or a match joining by itself on launch)
+        // lands on the scoreboard.
+        .onChange(of: activeMatchController.match != nil) { _, hasMatch in
+            if hasMatch { selectedTab = .play }
+        }
         // The Live Activity's tap target (`servertwo://play`): always land on
         // the live scoreboard, not on whichever tab the app was last left on.
         .onOpenURL { url in

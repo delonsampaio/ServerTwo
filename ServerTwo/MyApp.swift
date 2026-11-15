@@ -63,7 +63,11 @@ struct MyApp: App {
                 if let choice = state.scoringLayout, settings.applyWatchChoice(choice) {
                     controller.onDemoStateChanged?()
                 }
-            }
+                // The match the Watch is in, from its latest context.
+                if let live = state.liveMatch { controller.receiveLive(live) }
+            },
+            // A match the Watch sent as an immediate message.
+            onLiveMatch: { [controller] in controller.receiveLive($0) }
         )
         let playersRepository = MatchRepository(modelContext: container.mainContext)
         let publisher = PhoneStatePublisher(
@@ -72,10 +76,24 @@ struct MyApp: App {
             completedMatchCount: { [controller] in controller.completedMatchCount },
             // `nil` when the store cannot be read: the Watch keeps its list.
             players: { try? playersRepository.watchPlayerList() },
-            scoringLayout: { settings.watchLayoutChoice }
+            scoringLayout: { settings.watchLayoutChoice },
+            liveMatch: { [controller] in controller.replicator?.state }
         )
         controller.onDemoStateChanged = { publisher.publish() }
         watchSync.activate()
+        // This phone's side of a mirrored match: each state it makes goes to the
+        // Watch straight away when reachable, and into the context the Watch
+        // reads when it wakes. Set last: a match resumed at launch announces
+        // itself the moment the replicator arrives.
+        controller.replicator = LiveMatchReplicator(
+            deviceID: LiveMatchReplicator.deviceID(),
+            ended: EndedMatchIDStore(),
+            store: LiveMatchStateStore(),
+            send: { [controller] state in
+                watchSync.sendLiveMatchNow(state)
+                controller.onDemoStateChanged?()
+            }
+        )
         self.watchSync = watchSync
         #endif
         // StoreManager is the source of truth for Pro; the controller (which
@@ -129,6 +147,7 @@ struct MyApp: App {
                     applyTestOverridesIfNeeded()
                     skipOnboardingForReturningUser()
                     startDemoLiveActivityIfRequested()
+                    startDemoFollowOfferIfRequested()
                     await storeManager.start()
                 }
                 // After a reinstall the "Me" player arrives from iCloud a little
@@ -184,6 +203,25 @@ struct MyApp: App {
         #if DEBUG
         guard ProcessInfo.processInfo.arguments.contains("-Debug-DemoLiveActivity") else { return }
         liveActivity.begin(attributes: .debugDemo, state: .debugDemoMidGame)
+        #endif
+    }
+
+    /// Debug-only: `-Debug-DemoFollowOffer` shows a match "in progress on the
+    /// Watch" offered on Home, to check the card without a Watch. Compiled out
+    /// of Release builds.
+    private func startDemoFollowOfferIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-Debug-DemoFollowOffer") else { return }
+        let sample = PickleballMatch(
+            configuration: GameConfiguration(), matchFormat: .bestOfThree, firstServingTeam: .teamA,
+            proUnlocked: true, demoPointCap: nil
+        )
+        for _ in 0..<7 { sample.recordPoint(for: .teamA) }
+        activeMatchController.receiveLive(LiveMatchState(
+            matchID: UUID(), snapshot: sample.snapshot(startedAt: Date()),
+            teamAName: "Delon & Sarah", teamBName: "Priya & Tom",
+            teamAPlayers: [], teamBPlayers: [], gameCompletionDates: [], deviceID: UUID()
+        ))
         #endif
     }
 
