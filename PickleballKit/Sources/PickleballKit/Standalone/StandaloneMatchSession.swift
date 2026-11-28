@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Observation
 
 /// One standalone match on one device, end to end: the engine, the local
@@ -638,9 +639,10 @@ public final class StandaloneMatchSession {
     /// Closes a prompt that was already dismissed on the other device.
     private func dismissAcknowledgedPrompts() {
         guard let replicator, let match else { return }
-        if let notice = sideSwitchNotice,
-           replicator.isAcknowledged(.sideSwitch(gameIndex: currentGameIndex, direction: notice)) {
-            sideSwitchNotice = nil
+        if let notice = sideSwitchNotice {
+            let closed = replicator.isAcknowledged(.sideSwitch(gameIndex: currentGameIndex, direction: notice))
+            Self.liveLog.info("live: switch notice game=\(self.currentGameIndex, privacy: .public) direction=\(String(describing: notice), privacy: .public) closedByOtherDevice=\(closed, privacy: .public) dismissals=\(replicator.acknowledgements.sorted().joined(separator: ","), privacy: .public) flagChangedAt=\(replicator.state?.sideFlagChangedAt ?? -1, privacy: .public)")
+            if closed { sideSwitchNotice = nil }
         }
         if isGameOver, replicator.isAcknowledged(.gameOver(gameNumber: match.completedGames.count)) {
             isGameOver = false
@@ -777,8 +779,11 @@ public final class StandaloneMatchSession {
             gameIndex: gameIndex, hasSwitched: match.currentGame.state.hasSideSwitched
         ) {
             sideSwitchNotice = direction
+            Self.liveLog.info("live: switch notice raised game=\(gameIndex, privacy: .public) direction=\(String(describing: direction), privacy: .public) revision=\(self.replicator?.state?.version.revision ?? -1, privacy: .public) flagChangedAt=\(self.replicator?.state?.sideFlagChangedAt ?? -1, privacy: .public)")
         }
     }
+
+    private static let liveLog = Logger(subsystem: "com.delonsampaio.ServerTwo", category: "LiveMirror")
 
     /// Same grow-by-one/shrink-by-one rule as the iOS controller: every
     /// mutation moves the completed-game count by at most one.

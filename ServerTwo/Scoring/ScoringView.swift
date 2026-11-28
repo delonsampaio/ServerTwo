@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 import PickleballKit
 
 struct ScoringView: View {
@@ -232,6 +233,7 @@ struct ScoringView: View {
         .sheet(item: $prompt, onDismiss: {
             // Dismissed here: the Watch closes the same prompt.
             if !closingPromptForTheWatch, let shown = lastShownPrompt?.livePrompt {
+                Self.liveLog.info("live: phone prompt dismissed here \(String(describing: shown), privacy: .public)")
                 activeMatchController.acknowledgePrompt(shown)
             }
             closingPromptForTheWatch = false
@@ -313,7 +315,14 @@ struct ScoringView: View {
         ))
     }
 
+    private static let liveLog = Logger(subsystem: "com.delonsampaio.ServerTwo", category: "LiveMirror")
+
     private func closeAcknowledgedPrompts() {
+        if let current = prompt?.livePrompt {
+            Self.liveLog.info("live: phone prompt \(String(describing: current), privacy: .public) closedByWatch=\(activeMatchController.isAcknowledged(current), privacy: .public)")
+        } else {
+            Self.liveLog.info("live: dismissals changed, no prompt on screen (queued: \(pendingPrompts.count, privacy: .public))")
+        }
         pendingPrompts.removeAll { queued in
             queued.livePrompt.map(activeMatchController.isAcknowledged) ?? false
         }
@@ -324,6 +333,9 @@ struct ScoringView: View {
     }
 
     private func enqueue(_ newPrompt: ScoringPrompt) {
+        if let live = newPrompt.livePrompt {
+            Self.liveLog.info("live: phone prompt raised \(String(describing: live), privacy: .public) alreadyDismissed=\(activeMatchController.isAcknowledged(live), privacy: .public)")
+        }
         // Already dismissed on the Watch (the points and the dismissal can
         // arrive together).
         if let live = newPrompt.livePrompt, activeMatchController.isAcknowledged(live) {
