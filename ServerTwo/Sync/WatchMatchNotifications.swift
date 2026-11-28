@@ -61,19 +61,30 @@ final class WatchMatchNotifications: NSObject, UNUserNotificationCenterDelegate 
 
     // MARK: UNUserNotificationCenterDelegate
 
+    // Completion-handler forms, not the `async` ones: UIKit's handler must be
+    // called on the main thread (it updates the app snapshot and asserts the
+    // thread), and a nonisolated `async` method finishes on a background
+    // thread, so a tap on the notification crashed the app (build 17).
+
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
         let action = response.actionIdentifier
-        guard let id = (response.notification.request.content.userInfo[Self.matchIDKey] as? String)
-            .flatMap(UUID.init(uuidString:)) else { return }
-        await handle(action: action, matchID: id)
+        let id = (response.notification.request.content.userInfo[Self.matchIDKey] as? String)
+            .flatMap(UUID.init(uuidString:))
+        Task { @MainActor in
+            if let id { self.handle(action: action, matchID: id) }
+            completionHandler()
+        }
     }
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        []   // in the app, Home or the scoreboard shows it
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        // In the app, Home or the scoreboard shows it.
+        DispatchQueue.main.async { completionHandler([]) }
     }
 
     private func handle(action: String, matchID: UUID) {
