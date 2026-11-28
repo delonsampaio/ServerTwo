@@ -166,7 +166,7 @@ final class StandaloneMatchSessionLiveTests: XCTestCase {
 
     // MARK: Prompts are each device's own
 
-    func testAGameEndingElsewhereShowsGameOverHereAndDismissingItIsLocal() {
+    func testAGameEndingElsewhereShowsGameOverHere() {
         startAndFollow()
         var taps = 0
         while a.session.completedGameScores.isEmpty, taps < 100 {
@@ -178,11 +178,13 @@ final class StandaloneMatchSessionLiveTests: XCTestCase {
         XCTAssertTrue(a.session.isGameOver)
         XCTAssertTrue(b.session.isGameOver, "the Watch shows its own Game Over for a game the phone ended")
 
+        let version = b.session.replicator?.state?.version
         b.session.startNextGame()
+        settle()
 
         XCTAssertFalse(b.session.isGameOver)
-        XCTAssertTrue(b.sent.isEmpty, "dismissing a prompt changes nothing for the other device")
-        XCTAssertTrue(a.session.isGameOver)
+        XCTAssertFalse(a.session.isGameOver, "Next Game on one device closes Game Over on the other")
+        XCTAssertEqual(a.session.replicator?.state?.version, version, "without changing the match")
     }
 
     func testASideSwitchReachedElsewhereRaisesTheNoticeHere() {
@@ -192,6 +194,50 @@ final class StandaloneMatchSessionLiveTests: XCTestCase {
         tap(a, .teamA, times: 6)
         XCTAssertNotNil(a.session.sideSwitchNotice)
         XCTAssertNotNil(b.session.sideSwitchNotice)
+    }
+
+    func testDismissingSwitchSidesOnOneDeviceClosesItOnTheOther() {
+        startOnA(format: .bestOfOne)
+        deliver(from: a, to: b)
+        b.session.acceptFollow()
+        for _ in 0..<6 { a.session.recordPoint(for: .teamA); settle() }
+        XCTAssertNotNil(a.session.sideSwitchNotice)
+        XCTAssertNotNil(b.session.sideSwitchNotice)
+
+        a.session.acknowledgeSideSwitchNotice()
+        settle()
+
+        XCTAssertNil(b.session.sideSwitchNotice, "OK on one device closes it on the other")
+        XCTAssertEqual(a.session.score(for: .teamA), b.session.score(for: .teamA), "and changes no score")
+    }
+
+    func testNextGameOnOneDeviceClosesGameOverOnTheOther() {
+        startAndFollow()
+        var taps = 0
+        while a.session.completedGameScores.isEmpty, taps < 100 {
+            a.session.acknowledgeSideSwitchNotice()
+            a.session.recordPoint(for: .teamA)
+            settle()
+            taps += 1
+        }
+        XCTAssertTrue(b.session.isGameOver)
+
+        a.session.startNextGame()
+        settle()
+
+        XCTAssertFalse(b.session.isGameOver)
+    }
+
+    func testAPromptAlreadyDismissedElsewhereIsNotShownWhenTheStateArrivesLate() {
+        startOnA(format: .bestOfOne)
+        deliver(from: a, to: b)
+        b.session.acceptFollow()
+        for _ in 0..<6 { a.session.recordPoint(for: .teamA) }   // b hears nothing yet
+        a.session.acknowledgeSideSwitchNotice()
+
+        settle()   // the points and the dismissal arrive together
+
+        XCTAssertNil(b.session.sideSwitchNotice)
     }
 
     // MARK: The match ending

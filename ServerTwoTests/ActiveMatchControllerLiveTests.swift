@@ -263,6 +263,47 @@ final class ActiveMatchControllerLiveTests: XCTestCase {
         XCTAssertNil(phone.replicator?.state, "so the context pushed to the Watch no longer carries the match")
     }
 
+    // MARK: Prompts dismissed on either device
+
+    func testSwitchSidesDismissedOnThePhoneClosesOnTheWatch() throws {
+        try startOnPhone(format: .bestOfOne)
+        toWatch(); watch.acceptFollow()
+        for _ in 0..<6 { phone.recordPoint(for: .teamA); settle() }
+        XCTAssertNotNil(watch.sideSwitchNotice)
+
+        phone.acknowledgePrompt(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides))
+        settle()
+
+        XCTAssertNil(watch.sideSwitchNotice)
+    }
+
+    func testSwitchSidesDismissedOnTheWatchReachesThePhone() throws {
+        try startOnPhone(format: .bestOfOne)
+        toWatch(); watch.acceptFollow()
+        for _ in 0..<6 { phone.recordPoint(for: .teamA); settle() }
+
+        watch.acknowledgeSideSwitchNotice()
+        settle()
+
+        XCTAssertTrue(phone.liveAcknowledgements.contains(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides)),
+                      "the scoring screen closes its sheet when it sees this")
+    }
+
+    func testAPromptKeyMatchesTheWatchsKeyForTheSamePrompt() {
+        let sideSwitch = ScoringPrompt.sideSwitch(
+            gameIndex: 2, direction: .switchBack, threshold: 6,
+            teamAName: "A", teamBName: "B", teamAScore: 5, teamBScore: 3
+        )
+        XCTAssertEqual(sideSwitch.liveAcknowledgementKey, LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchBack))
+        let gameOver = ScoringPrompt.gameOver(
+            gameNumber: 1, teamAName: "A", teamBName: "B", teamAScore: 11, teamBScore: 4,
+            winner: .teamA, teamAGames: 1, teamBGames: 0, firstServerName: "B"
+        )
+        XCTAssertEqual(gameOver.liveAcknowledgementKey, LiveAcknowledgement.gameOver(gameNumber: 1))
+        let cancel = ScoringPrompt.cancelMatch(teamAName: "A", teamBName: "B", teamAScore: 0, teamBScore: 0, teamAGames: 0, teamBGames: 0, completedGameCount: 0)
+        XCTAssertNil(cancel.liveAcknowledgementKey, "Cancel Match is this device's own question")
+    }
+
     // MARK: Conflicts and relaunch
 
     func testBothDevicesScoringAtOnceConvergesAndOnlyTheLoserIsTold() throws {

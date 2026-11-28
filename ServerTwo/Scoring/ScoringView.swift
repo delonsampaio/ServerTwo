@@ -27,6 +27,12 @@ struct ScoringView: View {
     // sheet is up (see `presentNextPromptIfPossible`).
     @State private var prompt: ScoringPrompt?
     @State private var pendingPrompts: [ScoringPrompt] = []
+    /// The prompt on screen, kept until its sheet has gone, so its dismissal
+    /// can be shared with the Watch.
+    @State private var lastShownPrompt: ScoringPrompt?
+    /// True while closing a prompt that was already dismissed on the Watch, so
+    /// that closing it is not sent back as a dismissal of our own.
+    @State private var closingPromptForTheWatch = false
     // The two sheets a prompt must wait for, tracked by whether they are REALLY
     // on screen (set in their content's `onAppear`, cleared only in their
     // `onDismiss`), not by their `isPresented` bindings: a Save sets the
@@ -215,7 +221,23 @@ struct ScoringView: View {
         .onChange(of: activeMatchController.match?.currentGame.state.hasSideSwitched) { _, _ in
             syncSideSwitchPrompt()
         }
-        .sheet(item: $prompt, onDismiss: { presentNextPromptIfPossible() }) { item in
+        .onChange(of: prompt) { _, shown in
+            if let shown { lastShownPrompt = shown }
+        }
+        // A prompt dismissed on the Watch closes here too, and one that has not
+        // been shown yet is never shown.
+        .onChange(of: activeMatchController.liveAcknowledgements) { _, acknowledged in
+            closeAcknowledgedPrompts(acknowledged)
+        }
+        .sheet(item: $prompt, onDismiss: {
+            // Dismissed here: the Watch closes the same prompt.
+            if !closingPromptForTheWatch, let key = lastShownPrompt?.liveAcknowledgementKey {
+                activeMatchController.acknowledgePrompt(key)
+            }
+            closingPromptForTheWatch = false
+            lastShownPrompt = nil
+            presentNextPromptIfPossible()
+        }) { item in
             ScoringPromptSheet(prompt: item, onCancelMatch: {
                 activeMatchController.cancelActiveMatch()
             })
@@ -291,7 +313,22 @@ struct ScoringView: View {
         ))
     }
 
+    private func closeAcknowledgedPrompts(_ acknowledged: Set<String>) {
+        pendingPrompts.removeAll { queued in
+            queued.liveAcknowledgementKey.map(acknowledged.contains) ?? false
+        }
+        if let current = prompt, let key = current.liveAcknowledgementKey, acknowledged.contains(key) {
+            closingPromptForTheWatch = true
+            prompt = nil
+        }
+    }
+
     private func enqueue(_ newPrompt: ScoringPrompt) {
+        // Already dismissed on the Watch (the points and the dismissal can
+        // arrive together).
+        if let key = newPrompt.liveAcknowledgementKey, activeMatchController.liveAcknowledgements.contains(key) {
+            return
+        }
         // A double tap on the toolbar button must not stack two Cancel
         // prompts. Game Over / Side Switch may legitimately repeat.
         if case .cancelMatch = newPrompt,

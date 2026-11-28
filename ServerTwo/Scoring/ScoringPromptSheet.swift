@@ -83,6 +83,22 @@ enum ScoringPrompt: Identifiable, Equatable {
 /// Replaces the plain system alerts for Side Switch, Game Over and Cancel
 /// Match. Same look as `FinishMatchSheet` (badge, opaque card, full-width
 /// glass buttons) so the scoring screen's prompts all read as one family.
+extension ScoringPrompt {
+    /// The key shared with the Watch when this prompt is dismissed, so the same
+    /// prompt closes there (and the other way round). Cancel Match is this
+    /// device's own question, so it has none.
+    var liveAcknowledgementKey: String? {
+        switch self {
+        case let .sideSwitch(gameIndex, direction, _, _, _, _, _):
+            LiveAcknowledgement.sideSwitch(gameIndex: gameIndex, direction: direction)
+        case let .gameOver(gameNumber, _, _, _, _, _, _, _, _):
+            LiveAcknowledgement.gameOver(gameNumber: gameNumber)
+        case .cancelMatch:
+            nil
+        }
+    }
+}
+
 struct ScoringPromptSheet: View {
     let prompt: ScoringPrompt
     /// Runs when the user confirms Cancel Match (before the sheet dismisses).

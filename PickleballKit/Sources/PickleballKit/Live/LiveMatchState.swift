@@ -67,6 +67,14 @@ public struct LiveMatchState: Codable, Equatable, Sendable {
     /// the one the other device holds is a normal next step, any other is a
     /// change made from a different point.
     public var baseRevision: Int
+    /// Prompts someone has dismissed on either device (`LiveAcknowledgement`
+    /// keys), so the other device closes the same prompt. Only ever grows, and
+    /// both devices keep every key they hear of, so it needs no version: it is
+    /// not a change to the match. Optional so a state from before it existed
+    /// still reads.
+    public var acknowledgements: Set<String>?
+
+    public var acknowledged: Set<String> { acknowledgements ?? [] }
 
     /// The first state of a match.
     public init(
@@ -213,5 +221,19 @@ public struct WatchStateContext: Equatable, Sendable {
         let live = LiveMatchWire.decode(applicationContext[LiveMatchWire.key])
         guard layout != nil || live != nil else { return nil }
         self.init(scoringLayout: layout, liveMatch: live)
+    }
+}
+
+/// Keys for a dismissed prompt, shared so the other device closes the same one.
+public enum LiveAcknowledgement {
+    /// "Switch sides" (or "Switch back") in the game at `gameIndex`.
+    public static func sideSwitch(gameIndex: Int, direction: SideSwitchDirection) -> String {
+        "switch:\(gameIndex):\(direction == .switchSides ? "sides" : "back")"
+    }
+
+    /// The Game Over screen after game `gameNumber` (1-based: the number of
+    /// completed games at that moment).
+    public static func gameOver(gameNumber: Int) -> String {
+        "gameover:\(gameNumber)"
     }
 }

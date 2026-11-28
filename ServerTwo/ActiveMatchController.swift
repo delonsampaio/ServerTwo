@@ -611,9 +611,20 @@ final class ActiveMatchController {
     /// here, so a point scored on the Watch does not buzz the phone in a pocket.
     private(set) var lastChangeWasRemote = false
     private var declinedLiveMatchIDs: Set<UUID> = []
+    /// Prompts (Switch sides, Game Over) dismissed on either device in the
+    /// mirrored match, as `LiveAcknowledgement` keys. The scoring screen closes
+    /// a prompt whose key appears here, and does not show it again.
+    private(set) var liveAcknowledgements: Set<String> = []
 
     func clearRemoteChangeNote() {
         remoteChangeNote = nil
+    }
+
+    /// A prompt was dismissed on this phone: the Watch closes it too. Changes
+    /// nothing in the match.
+    func acknowledgePrompt(_ key: String) {
+        replicator?.acknowledge(key)
+        liveAcknowledgements = replicator?.acknowledgements ?? []
     }
 
     /// A live match state arrived from the Watch (an immediate message, or the
@@ -630,6 +641,8 @@ final class ActiveMatchController {
             applyRemote(state)
             if replacedMyChanges { remoteChangeNote = "Updated from the Watch" }
         }
+        let acknowledged = replicator.acknowledgements
+        if acknowledged != liveAcknowledgements { liveAcknowledgements = acknowledged }
     }
 
     /// Joins the offered match. A match already under way here (or a staged
@@ -669,6 +682,7 @@ final class ActiveMatchController {
         persistSnapshot()
         liveActivity.begin(attributes: liveActivityAttributes(for: info), state: .init(match: joined))
         replicator?.follow(state)
+        liveAcknowledgements = replicator?.acknowledgements ?? []
         onDemoStateChanged?()
     }
 

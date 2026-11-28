@@ -439,11 +439,19 @@ public final class StandaloneMatchSession {
     /// Leaves the Game Over screen for the next game (already created by the
     /// engine with the alternated first server).
     public func startNextGame() {
+        if isGameOver, let match {
+            // The other device closes its Game Over screen too.
+            replicator?.acknowledge(LiveAcknowledgement.gameOver(gameNumber: match.completedGames.count))
+        }
         isGameOver = false
         updateSideSwitchNotice()
     }
 
     public func acknowledgeSideSwitchNotice() {
+        if let notice = sideSwitchNotice {
+            // The other device closes the same notice.
+            replicator?.acknowledge(LiveAcknowledgement.sideSwitch(gameIndex: currentGameIndex, direction: notice))
+        }
         sideSwitchNotice = nil
     }
 
@@ -623,6 +631,20 @@ public final class StandaloneMatchSession {
         case .apply(let state, let replacedMyChanges):
             applyRemote(state)
             if replacedMyChanges { remoteChangeNote = "Updated from the iPhone" }
+        }
+        dismissAcknowledgedPrompts()
+    }
+
+    /// Closes a prompt that was already dismissed on the other device.
+    private func dismissAcknowledgedPrompts() {
+        guard let replicator, let match else { return }
+        let acknowledged = replicator.acknowledgements
+        if let notice = sideSwitchNotice,
+           acknowledged.contains(LiveAcknowledgement.sideSwitch(gameIndex: currentGameIndex, direction: notice)) {
+            sideSwitchNotice = nil
+        }
+        if isGameOver, acknowledged.contains(LiveAcknowledgement.gameOver(gameNumber: match.completedGames.count)) {
+            isGameOver = false
         }
     }
 

@@ -136,6 +136,18 @@ public final class LiveMatchReplicator {
         return next
     }
 
+    /// Every prompt dismissed on either device in this match.
+    public var acknowledgements: Set<String> { state?.acknowledged ?? [] }
+
+    /// A prompt was dismissed here: the other device closes it too. Not a
+    /// change to the match, so the version stays the same.
+    public func acknowledge(_ key: String) {
+        guard var current = state, !current.acknowledged.contains(key) else { return }
+        current.acknowledgements = current.acknowledged.union([key])
+        state = current
+        send(current)
+    }
+
     /// Joins the other device's match: adopts its state as is, sends nothing.
     public func follow(_ incoming: LiveMatchState) {
         state = incoming
@@ -150,18 +162,27 @@ public final class LiveMatchReplicator {
         guard incoming.schemaVersion <= LiveMatchState.currentSchemaVersion else { return .ignored }
 
         if let local = state, local.matchID == incoming.matchID {
+            // Dismissed prompts from both sides are kept whatever the version says.
+            let merged = local.acknowledged.union(incoming.acknowledged)
+            if merged != local.acknowledged {
+                var updated = local
+                updated.acknowledgements = merged
+                state = updated
+            }
+            var accepted = incoming
+            accepted.acknowledgements = merged.isEmpty ? nil : merged
             switch LiveMatchState.decide(incoming: incoming, local: local) {
             case .ignore:
                 return .ignored
             case .sendMine:
-                send(local)
+                if let state { send(state) }
                 return .ignored
             case .apply:
-                accept(incoming)
-                return .apply(incoming, replacedMyChanges: false)
+                accept(accepted)
+                return .apply(accepted, replacedMyChanges: false)
             case .applyReplacingMyChanges:
-                accept(incoming)
-                return .apply(incoming, replacedMyChanges: true)
+                accept(accepted)
+                return .apply(accepted, replacedMyChanges: true)
             }
         }
 

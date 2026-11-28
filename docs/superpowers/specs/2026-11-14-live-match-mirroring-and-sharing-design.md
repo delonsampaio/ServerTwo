@@ -54,6 +54,8 @@ A Codable value, versioned (`schemaVersion`; a device ignores a newer version th
 
 Only **engine changes**: a point, undo, score correction, timeout, and the match start, finish and cancel. Acknowledgements on one device (dismissing Game Over, "Switch sides") are **not** replicated: the engine already created the next game, and each device derives its own Game Over and side-switch prompts from the state it holds, as the Watch already does when it resumes. A remote update that changes the number of completed games resets the local acknowledgement, so the prompt appears on both devices. This avoids a prompt dismissal overwriting a real point.
 
+**Dismissing a prompt is shared, but not as a change** (added 2026-11-28 after trying it on devices: OK on one device left "Switch sides" open on the other). A dismissal adds a key (`LiveAcknowledgement`: which game, switch or switch back, or which Game Over) to a set carried with the state. The set only grows, both devices keep every key they hear of whatever the revision, and the version does not change, so it can never overwrite a point. A device closes a prompt whose key it has, and does not show one that was already dismissed elsewhere.
+
 Applying a received state, or following a match, **never bumps the revision and never sends anything back**. Only a local engine change does. That prevents echo loops.
 
 ### Conflicts

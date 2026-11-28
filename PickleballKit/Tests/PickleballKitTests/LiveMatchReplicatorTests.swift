@@ -263,4 +263,62 @@ final class LiveMatchReplicatorTests: XCTestCase {
         replicator.follow(started)
         XCTAssertEqual(LiveMatchStateStore(suiteName: suite).load(), started)
     }
+
+    // MARK: Acknowledgements (a prompt dismissed on one device closes on the other)
+
+    func testAnAcknowledgementReachesTheOtherDeviceWithoutChangingTheVersion() {
+        let started = begin(on: phone)
+        deliver(from: phone, to: watch)
+        watch.replicator.follow(started)
+        let version = phone.replicator.state?.version
+
+        phone.replicator.acknowledge(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides))
+        deliver(from: phone, to: watch)
+
+        XCTAssertTrue(watch.replicator.acknowledgements.contains(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides)))
+        XCTAssertEqual(phone.replicator.state?.version, version, "a dismissal is not a change to the match")
+        XCTAssertEqual(watch.replicator.state?.version, version)
+        XCTAssertTrue(watch.sent.isEmpty, "taking it in sends nothing back")
+    }
+
+    func testAcknowledgementsSurviveTheNextPointFromEitherDevice() {
+        let started = begin(on: phone)
+        deliver(from: phone, to: watch)
+        watch.replicator.follow(started)
+        let key = LiveAcknowledgement.gameOver(gameNumber: 1)
+        watch.replicator.acknowledge(key)
+        deliver(from: watch, to: phone)
+
+        score(on: phone)
+        settle()
+
+        XCTAssertTrue(phone.replicator.acknowledgements.contains(key))
+        XCTAssertTrue(watch.replicator.acknowledgements.contains(key))
+    }
+
+    func testAcknowledgingTheSameThingTwiceSendsOnce() {
+        _ = begin(on: phone)
+        phone.sent = []
+        let key = LiveAcknowledgement.gameOver(gameNumber: 1)
+        phone.replicator.acknowledge(key)
+        phone.replicator.acknowledge(key)
+        XCTAssertEqual(phone.sent.count, 1)
+    }
+
+    func testAcknowledgementKeysTellPromptsApart() {
+        XCTAssertNotEqual(LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchSides),
+                          LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchBack))
+        XCTAssertNotEqual(LiveAcknowledgement.sideSwitch(gameIndex: 1, direction: .switchSides),
+                          LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchSides))
+        XCTAssertNotEqual(LiveAcknowledgement.gameOver(gameNumber: 1), LiveAcknowledgement.gameOver(gameNumber: 2))
+    }
+
+    func testAStateFromBeforeAcknowledgementsExistedStillReads() throws {
+        let started = begin(on: phone)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(started)) as? [String: Any])
+        object.removeValue(forKey: "acknowledgements")
+        let decoded = try JSONDecoder().decode(LiveMatchState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(decoded.version, started.version)
+        XCTAssertTrue(decoded.acknowledged.isEmpty)
+    }
 }

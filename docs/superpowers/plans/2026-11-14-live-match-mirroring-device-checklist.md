@@ -15,7 +15,7 @@ For you, on a real iPhone and Apple Watch (the simulator pair cannot carry Watch
 6. Undo on one device undoes it on the other. A score correction on the phone shows on the Watch.
 7. The phone does not buzz for a point tapped on the Watch; it does for one tapped on the phone. With the Voice Announcer on and the scoring screen open, the phone speaks a Watch-scored point.
 8. **Both at once.** Tap a point on both devices at the same moment: they end up with the same score, and one device shows "Updated from the Watch" or "from the iPhone" for a few seconds.
-9. **Game over and Switch sides.** Finish a game on one device: the other shows its own Game Over screen; dismissing it on one does not dismiss it on the other. In the deciding game, cross 6 points: both show Switch sides.
+9. **Game over and Switch sides.** Finish a game on one device: both show Game Over, and Next Game / Continue on either one closes it on both. In the deciding game, cross 6 points: both show Switch sides, and OK on either one closes it on both. Neither changes the score.
 
 ## Ending
 
