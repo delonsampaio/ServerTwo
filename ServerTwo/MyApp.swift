@@ -11,6 +11,8 @@ struct MyApp: App {
     #if canImport(WatchConnectivity)
     /// Strongly held for the app's lifetime: it is the WCSession delegate.
     private let watchSync: PhoneWatchSync
+    /// Held for the app's lifetime: it is the notification center's delegate.
+    private let watchMatchNotifications: WatchMatchNotifications
     #endif
     @State private var activeMatchController: ActiveMatchController
     @State private var appSettings: AppSettings
@@ -96,6 +98,12 @@ struct MyApp: App {
                 controller.onDemoStateChanged?()
             }
         )
+        // A match started on the Watch: followed automatically (Settings) and,
+        // with the app closed, a notification.
+        let notifications = WatchMatchNotifications(controller: controller)
+        controller.followsWatchMatchesAutomatically = { settings.followsWatchMatchesAutomatically }
+        controller.onWatchMatchAnnounced = { state, followed in notifications.announce(state, followed: followed) }
+        self.watchMatchNotifications = notifications
         self.watchSync = watchSync
         #endif
         // StoreManager is the source of truth for Pro; the controller (which
@@ -130,6 +138,11 @@ struct MyApp: App {
                     if phase == .active {
                         liveActivity.retryIfNeeded()
                         activeMatchController.onDemoStateChanged?()
+                        #if canImport(WatchConnectivity)
+                        if !ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-UITest-") }) {
+                            Task { await watchMatchNotifications.requestPermissionIfUseful() }
+                        }
+                        #endif
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .managePlayersClosed)) { _ in

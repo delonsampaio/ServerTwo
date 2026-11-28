@@ -88,4 +88,11 @@ final class AppSettingsTests: XCTestCase {
 
         XCTAssertEqual(settings.watchScoringLayout, .stacked, "Settings shows what the Watch already uses")
     }
+
+    func testFollowingWatchMatchesAutomaticallyIsOnByDefaultAndRemembered() {
+        let defaults = freshDefaults()
+        XCTAssertTrue(AppSettings(userDefaults: defaults).followsWatchMatchesAutomatically)
+        AppSettings(userDefaults: defaults).followsWatchMatchesAutomatically = false
+        XCTAssertFalse(AppSettings(userDefaults: defaults).followsWatchMatchesAutomatically)
+    }
 }

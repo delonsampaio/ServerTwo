@@ -38,6 +38,7 @@ final class AppSettings {
         static let theme = "theme"
         static let watchScoringLayout = "watchScoringLayoutFromSettings"
         static let watchScoringLayoutChangedAt = "watchScoringLayoutChangedAt"
+        static let followsWatchMatchesAutomatically = "followsWatchMatchesAutomatically"
     }
 
     private let userDefaults: UserDefaults
@@ -56,6 +57,12 @@ final class AppSettings {
 
     var theme: ColorSchemePreference {
         didSet { userDefaults.set(theme.rawValue, forKey: Keys.theme) }
+    }
+
+    /// A match started on the Watch is followed here without asking (unless a
+    /// match is under way on the phone). On by default.
+    var followsWatchMatchesAutomatically: Bool {
+        didSet { userDefaults.set(followsWatchMatchesAutomatically, forKey: Keys.followsWatchMatchesAutomatically) }
     }
 
     /// The Watch's scoring layout with when it was chosen, on this phone or on
@@ -104,6 +111,9 @@ final class AppSettings {
             ? true
             : userDefaults.bool(forKey: Keys.liveActivityEnabled)
         self.theme = ColorSchemePreference(rawValue: userDefaults.string(forKey: Keys.theme) ?? "") ?? .system
+        self.followsWatchMatchesAutomatically = userDefaults.object(forKey: Keys.followsWatchMatchesAutomatically) == nil
+            ? true
+            : userDefaults.bool(forKey: Keys.followsWatchMatchesAutomatically)
         self.watchLayoutChoice = userDefaults.string(forKey: Keys.watchScoringLayout)
             .flatMap(ScoringLayout.init(rawValue:))
             .map { layout in

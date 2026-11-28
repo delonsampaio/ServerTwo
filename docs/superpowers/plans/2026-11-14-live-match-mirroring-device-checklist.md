@@ -34,3 +34,12 @@ For you, on a real iPhone and Apple Watch (the simulator pair cannot carry Watch
 ## Settings
 
 18. Settings > Apple Watch shows the new explanation under the layout picker.
+
+## Following automatically and the notification (added 2026-11-28)
+
+19. The first time you open Server Two after this update (with the Watch app installed), it asks to send notifications. Allow it.
+20. **Phone app closed, automatic on** (Settings > Apple Watch > Follow Watch Matches Automatically, the default). Start a match on the Watch: within a few seconds the phone shows "Following your Watch match". Tap it: the app opens on the scoreboard and the Lock Screen Live Activity starts.
+21. **Phone app closed, automatic off.** Turn the switch off, start a match on the Watch: the notification says "Match on your Watch" with Follow and Not Now (press and hold it, or swipe down on it, to see the buttons). Follow opens the scoreboard; Not Now leaves the phone out of that match.
+22. **Phone app open.** No notification: with automatic on, the phone goes to the scoreboard by itself; with it off, Home shows the card.
+23. **A match under way on the phone.** Start one on the phone, then another on the Watch: the phone keeps its match and offers the Watch's (never switches by itself).
+

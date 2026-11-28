@@ -139,6 +139,7 @@ Not adopted or unverified: Gemini's exact latency and size figures (marked unver
 3. Mirroring your own devices is free; sharing with other people will be Pro.
 4. The Watch starts a workout when it follows a phone match (the Record workout switch still applies).
 5. The phone's announcer keeps speaking Watch-scored points while its scoring screen is open.
+6. (2026-11-28) The phone follows a Watch match by itself by default (Settings switch to be asked instead), never while a match is under way or being set up on the phone, and with the app closed posts a local notification: "Following your Watch match", or "Match on your Watch" with Follow and Not Now. The Watch cannot be woken on demand, so it keeps the Follow card on Home.
 
 ## Size and cost
 

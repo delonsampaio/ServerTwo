@@ -322,6 +322,76 @@ final class ActiveMatchControllerLiveTests: XCTestCase {
         XCTAssertNil(cancel.livePrompt, "Cancel Match is this device's own question")
     }
 
+    // MARK: Following automatically, and the notification
+
+    private var announcements: [(LiveMatchState, Bool)] = []
+
+    private func recordAnnouncements() {
+        phone.onWatchMatchAnnounced = { [unowned self] state, followed in announcements.append((state, followed)) }
+    }
+
+    func testWithAutomaticFollowingOnAWatchMatchIsJoinedAndAnnouncedOnce() {
+        phone.followsWatchMatchesAutomatically = { true }
+        recordAnnouncements()
+        startOnWatch()
+
+        toPhone()
+        watch.recordPoint(for: .teamA); toPhone()
+
+        XCTAssertEqual(phone.activeMatchID, watch.matchID, "joined without a tap")
+        XCTAssertNil(phone.followOffer)
+        XCTAssertEqual(announcements.count, 1, "one notification per match, not one per point")
+        XCTAssertEqual(announcements.first?.1, true)
+    }
+
+    func testWithAutomaticFollowingOffTheMatchIsOfferedAndAnnouncedOnce() {
+        phone.followsWatchMatchesAutomatically = { false }
+        recordAnnouncements()
+        startOnWatch()
+
+        toPhone()
+        watch.recordPoint(for: .teamA); toPhone()
+
+        XCTAssertNil(phone.match)
+        XCTAssertNotNil(phone.followOffer)
+        XCTAssertEqual(announcements.count, 1)
+        XCTAssertEqual(announcements.first?.1, false, "asks: Follow or Not now")
+    }
+
+    func testAMatchUnderWayOnThePhoneIsNeverReplacedAutomatically() throws {
+        phone.followsWatchMatchesAutomatically = { true }
+        recordAnnouncements()
+        try startOnPhone()
+        let mine = phone.activeMatchID
+        startOnWatch()
+
+        toPhone()
+
+        XCTAssertEqual(phone.activeMatchID, mine)
+        XCTAssertNotNil(phone.followOffer, "offered instead")
+        XCTAssertEqual(announcements.first?.1, false)
+    }
+
+    func testFollowFromTheNotificationJoinsEvenIfTheOfferArrivesAfterARelaunch() {
+        startOnWatch()
+        let id = watch.matchID
+
+        phone.requestFollow(matchID: id)   // tapped before this launch heard of the match
+        XCTAssertNil(phone.match)
+        toPhone()                           // the Watch's state arrives
+
+        XCTAssertEqual(phone.activeMatchID, id)
+    }
+
+    func testNotNowFromTheNotificationDeclinesThatMatch() {
+        startOnWatch()
+        toPhone()
+        phone.declineFollow(matchID: watch.matchID)
+        watch.recordPoint(for: .teamA); toPhone()
+        XCTAssertNil(phone.followOffer)
+        XCTAssertNil(phone.match)
+    }
+
     // MARK: Conflicts and relaunch
 
     func testBothDevicesScoringAtOnceConvergesAndOnlyTheLoserIsTold() throws {

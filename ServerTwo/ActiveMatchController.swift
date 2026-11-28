@@ -611,6 +611,18 @@ final class ActiveMatchController {
     /// here, so a point scored on the Watch does not buzz the phone in a pocket.
     private(set) var lastChangeWasRemote = false
     private var declinedLiveMatchIDs: Set<UUID> = []
+    /// Whether a match offered by the Watch is joined without asking (Settings,
+    /// on by default). Never while a match is under way or being set up here:
+    /// that one is not replaced without asking.
+    var followsWatchMatchesAutomatically: @MainActor () -> Bool = { false }
+    /// Called once per Watch match, when this phone first hears of it: followed
+    /// (`true`) or offered (`false`). The app posts a notification when it is
+    /// not on screen.
+    var onWatchMatchAnnounced: (@MainActor (LiveMatchState, Bool) -> Void)?
+    private var announcedLiveMatchIDs: Set<UUID> = []
+    /// Follow was tapped in a notification for a match this launch has not
+    /// heard of yet (the app was closed): it is joined when it arrives.
+    private var pendingFollowMatchID: UUID?
     /// Changes whenever a prompt (Switch sides, Game Over) is dismissed on
     /// either device in the mirrored match; the scoring screen then asks
     /// `isAcknowledged` about the prompts it has.
@@ -642,6 +654,7 @@ final class ActiveMatchController {
             break
         case .offerFollow(let state):
             followOffer = state
+            handleOffer(state)
         case .apply(let state, let replacedMyChanges):
             applyRemote(state)
             if replacedMyChanges { remoteChangeNote = "Updated from the Watch" }
@@ -661,6 +674,41 @@ final class ActiveMatchController {
     func declineFollow() {
         if let offer = followOffer { declinedLiveMatchIDs.insert(offer.matchID) }
         followOffer = nil
+    }
+
+    /// Follow from a notification: joins the match now, or as soon as it
+    /// arrives if this launch has not heard of it yet.
+    func requestFollow(matchID: UUID) {
+        if followOffer?.matchID == matchID {
+            acceptFollow()
+        } else if activeMatchID != matchID {
+            pendingFollowMatchID = matchID
+        }
+    }
+
+    /// Not now from a notification.
+    func declineFollow(matchID: UUID) {
+        declinedLiveMatchIDs.insert(matchID)
+        if followOffer?.matchID == matchID { followOffer = nil }
+        if pendingFollowMatchID == matchID { pendingFollowMatchID = nil }
+    }
+
+    /// A match on the Watch this phone is not in: join it (asked for in a
+    /// notification, or automatically when nothing is under way here), or leave
+    /// it offered. Either way it is announced once, for the notification.
+    private func handleOffer(_ state: LiveMatchState) {
+        if pendingFollowMatchID == state.matchID {
+            pendingFollowMatchID = nil
+            acceptFollow()
+            return
+        }
+        var isFree = false
+        if case .idle = lifecycleState { isFree = true }
+        let follows = isFree && followsWatchMatchesAutomatically()
+        if follows { acceptFollow() }
+        if announcedLiveMatchIDs.insert(state.matchID).inserted {
+            onWatchMatchAnnounced?(state, follows)
+        }
     }
 
     private func adopt(_ state: LiveMatchState) {
