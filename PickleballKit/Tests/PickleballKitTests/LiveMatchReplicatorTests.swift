@@ -266,57 +266,113 @@ final class LiveMatchReplicatorTests: XCTestCase {
 
     // MARK: Acknowledgements (a prompt dismissed on one device closes on the other)
 
-    func testAnAcknowledgementReachesTheOtherDeviceWithoutChangingTheVersion() {
-        let started = begin(on: phone)
+    /// `count` points for team A on top of what `device` holds (A serves first,
+    /// so each one scores).
+    private func scorePoints(on device: Device, _ count: Int) {
+        for _ in 0..<count { score(on: device) }
+    }
+
+    /// One undo on top of what `device` holds.
+    private func undo(on device: Device) {
+        guard let state = device.replicator.state else { return }
+        let match = PickleballMatch(resuming: state.snapshot, proUnlocked: true, demoPointCap: nil)
+        match.undo()
+        device.replicator.localChange(snapshot: match.snapshot(startedAt: state.snapshot.startedAt, matchID: state.matchID), gameCompletionDates: [])
+    }
+
+    private func bestOfOneStart() -> LiveMatchState {
+        let match = PickleballMatch(configuration: config, matchFormat: .bestOfOne, firstServingTeam: .teamA, proUnlocked: true, demoPointCap: nil)
+        return begin(on: phone, match: match)
+    }
+
+    func testADismissalReachesTheOtherDeviceWithoutChangingTheVersion() {
+        let started = bestOfOneStart()
         deliver(from: phone, to: watch)
         watch.replicator.follow(started)
+        scorePoints(on: phone, 6); settle()
+        let crossing = LivePrompt.sideSwitch(gameIndex: 0, direction: .switchSides)
         let version = phone.replicator.state?.version
 
-        phone.replicator.acknowledge(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides))
+        phone.replicator.acknowledge(crossing)
         deliver(from: phone, to: watch)
 
-        XCTAssertTrue(watch.replicator.acknowledgements.contains(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides)))
+        XCTAssertTrue(watch.replicator.isAcknowledged(crossing))
         XCTAssertEqual(phone.replicator.state?.version, version, "a dismissal is not a change to the match")
         XCTAssertEqual(watch.replicator.state?.version, version)
         XCTAssertTrue(watch.sent.isEmpty, "taking it in sends nothing back")
     }
 
-    func testAcknowledgementsSurviveTheNextPointFromEitherDevice() {
-        let started = begin(on: phone)
+    func testADismissalSurvivesTheNextPointFromEitherDevice() {
+        let started = bestOfOneStart()
         deliver(from: phone, to: watch)
         watch.replicator.follow(started)
-        let key = LiveAcknowledgement.gameOver(gameNumber: 1)
-        watch.replicator.acknowledge(key)
+        scorePoints(on: phone, 6); settle()
+        let crossing = LivePrompt.sideSwitch(gameIndex: 0, direction: .switchSides)
+        watch.replicator.acknowledge(crossing)
         deliver(from: watch, to: phone)
 
         score(on: phone)
         settle()
 
-        XCTAssertTrue(phone.replicator.acknowledgements.contains(key))
-        XCTAssertTrue(watch.replicator.acknowledgements.contains(key))
+        XCTAssertTrue(phone.replicator.isAcknowledged(crossing))
+        XCTAssertTrue(watch.replicator.isAcknowledged(crossing))
     }
 
-    func testAcknowledgingTheSameThingTwiceSendsOnce() {
-        _ = begin(on: phone)
+    func testDismissingTheSamePromptTwiceSendsOnce() {
+        _ = bestOfOneStart()
+        scorePoints(on: phone, 6)
         phone.sent = []
-        let key = LiveAcknowledgement.gameOver(gameNumber: 1)
-        phone.replicator.acknowledge(key)
-        phone.replicator.acknowledge(key)
+        let crossing = LivePrompt.sideSwitch(gameIndex: 0, direction: .switchSides)
+        phone.replicator.acknowledge(crossing)
+        phone.replicator.acknowledge(crossing)
         XCTAssertEqual(phone.sent.count, 1)
     }
 
-    func testAcknowledgementKeysTellPromptsApart() {
-        XCTAssertNotEqual(LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchSides),
-                          LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchBack))
-        XCTAssertNotEqual(LiveAcknowledgement.sideSwitch(gameIndex: 1, direction: .switchSides),
-                          LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchSides))
-        XCTAssertNotEqual(LiveAcknowledgement.gameOver(gameNumber: 1), LiveAcknowledgement.gameOver(gameNumber: 2))
+    func testCrossingTheThresholdAgainAfterAnUndoNeedsItsOwnDismissal() {
+        // On devices: cross 6, OK, undo, cross 6 again. The second "Switch
+        // sides" must neither be skipped nor be closed by the first OK.
+        let started = bestOfOneStart()
+        deliver(from: phone, to: watch)
+        watch.replicator.follow(started)
+        let crossing = LivePrompt.sideSwitch(gameIndex: 0, direction: .switchSides)
+        scorePoints(on: phone, 6); settle()
+        phone.replicator.acknowledge(crossing); settle()
+        XCTAssertTrue(watch.replicator.isAcknowledged(crossing))
+
+        undo(on: phone); settle()
+        XCTAssertFalse(watch.replicator.isAcknowledged(crossing), "the court changed since that OK")
+        scorePoints(on: phone, 1); settle()
+        XCTAssertFalse(watch.replicator.isAcknowledged(crossing), "a new crossing is not dismissed yet")
+
+        phone.sent = []
+        phone.replicator.acknowledge(crossing)
+        XCTAssertEqual(phone.sent.count, 1, "and its OK is sent, not taken for the old one")
+        settle()
+        XCTAssertTrue(watch.replicator.isAcknowledged(crossing))
+    }
+
+    func testAGameOverAgainAfterAnUndoNeedsItsOwnDismissal() {
+        let started = begin(on: phone)
+        deliver(from: phone, to: watch)
+        watch.replicator.follow(started)
+        let gameOver = LivePrompt.gameOver(gameNumber: 1)
+        scorePoints(on: phone, 11); settle()
+        watch.replicator.acknowledge(gameOver); settle()
+        XCTAssertTrue(phone.replicator.isAcknowledged(gameOver))
+
+        undo(on: phone); settle()     // back into game 1
+        scorePoints(on: phone, 1); settle()   // game 1 ends again
+
+        XCTAssertFalse(phone.replicator.isAcknowledged(gameOver))
+        XCTAssertFalse(watch.replicator.isAcknowledged(gameOver))
     }
 
     func testAStateFromBeforeAcknowledgementsExistedStillReads() throws {
         let started = begin(on: phone)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(started)) as? [String: Any])
         object.removeValue(forKey: "acknowledgements")
+        object.removeValue(forKey: "sideFlagChangedAt")
+        object.removeValue(forKey: "gameCountChangedAt")
         let decoded = try JSONDecoder().decode(LiveMatchState.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertEqual(decoded.version, started.version)
         XCTAssertTrue(decoded.acknowledged.isEmpty)

@@ -67,14 +67,22 @@ public struct LiveMatchState: Codable, Equatable, Sendable {
     /// the one the other device holds is a normal next step, any other is a
     /// change made from a different point.
     public var baseRevision: Int
-    /// Prompts someone has dismissed on either device (`LiveAcknowledgement`
-    /// keys), so the other device closes the same prompt. Only ever grows, and
+    /// Prompts someone has dismissed on either device (`LivePrompt` keys with
+    /// the revision they were dismissed at), so the other device closes the same prompt. Only ever grows, and
     /// both devices keep every key they hear of, so it needs no version: it is
     /// not a change to the match. Optional so a state from before it existed
     /// still reads.
     public var acknowledgements: Set<String>?
 
     public var acknowledged: Set<String> { acknowledgements ?? [] }
+    /// The revision at which the current game's side-switch flag (or the game
+    /// itself) last changed, and the one at which the number of completed games
+    /// last changed. A dismissal counts only for a prompt raised at or before
+    /// the revision it was made at, so crossing 6 again after an undo, or
+    /// replaying a game-ending point, needs a new dismissal. Optional so a
+    /// state from before they existed still reads.
+    public var sideFlagChangedAt: Int?
+    public var gameCountChangedAt: Int?
 
     /// The first state of a match.
     public init(
@@ -98,6 +106,8 @@ public struct LiveMatchState: Codable, Equatable, Sendable {
         self.gameCompletionDates = gameCompletionDates
         self.version = StateVersion(revision: 1, deviceID: deviceID)
         self.baseRevision = 0
+        self.sideFlagChangedAt = 1
+        self.gameCountChangedAt = 1
     }
 
     /// The state after a change made on `deviceID`, built on this one.
@@ -113,7 +123,28 @@ public struct LiveMatchState: Codable, Equatable, Sendable {
         next.phase = phase ?? self.phase
         next.version = StateVersion(revision: version.revision + 1, deviceID: deviceID)
         next.baseRevision = version.revision
+        if snapshot.completedGames.count != self.snapshot.completedGames.count {
+            next.gameCountChangedAt = next.version.revision
+            next.sideFlagChangedAt = next.version.revision
+        } else if snapshot.currentGame.state.hasSideSwitched != self.snapshot.currentGame.state.hasSideSwitched {
+            next.sideFlagChangedAt = next.version.revision
+        }
         return next
+    }
+
+    /// Whether `prompt` was dismissed on either device since it was raised.
+    public func isAcknowledged(_ prompt: LivePrompt) -> Bool {
+        let since = prompt.isSideSwitch ? (sideFlagChangedAt ?? 0) : (gameCountChangedAt ?? 0)
+        let prefix = prompt.keyPrefix
+        return acknowledged.contains { key in
+            guard key.hasPrefix(prefix), let revision = Int(key.dropFirst(prefix.count)) else { return false }
+            return revision >= since
+        }
+    }
+
+    /// The key recording that `prompt` was dismissed now.
+    func acknowledgementKey(for prompt: LivePrompt) -> String {
+        prompt.keyPrefix + String(version.revision)
     }
 
     /// What this device does with `incoming` while it holds `local` for the
@@ -224,16 +255,27 @@ public struct WatchStateContext: Equatable, Sendable {
     }
 }
 
-/// Keys for a dismissed prompt, shared so the other device closes the same one.
-public enum LiveAcknowledgement {
+/// A prompt both devices show for the same moment of the match: dismissing it
+/// on one closes it on the other.
+public enum LivePrompt: Equatable, Hashable, Sendable {
     /// "Switch sides" (or "Switch back") in the game at `gameIndex`.
-    public static func sideSwitch(gameIndex: Int, direction: SideSwitchDirection) -> String {
-        "switch:\(gameIndex):\(direction == .switchSides ? "sides" : "back")"
-    }
-
+    case sideSwitch(gameIndex: Int, direction: SideSwitchDirection)
     /// The Game Over screen after game `gameNumber` (1-based: the number of
     /// completed games at that moment).
-    public static func gameOver(gameNumber: Int) -> String {
-        "gameover:\(gameNumber)"
+    case gameOver(gameNumber: Int)
+
+    var isSideSwitch: Bool {
+        if case .sideSwitch = self { return true }
+        return false
+    }
+
+    /// Followed by the revision the dismissal was made at.
+    var keyPrefix: String {
+        switch self {
+        case let .sideSwitch(gameIndex, direction):
+            "switch:\(gameIndex):\(direction == .switchSides ? "sides" : "back")@"
+        case let .gameOver(gameNumber):
+            "gameover:\(gameNumber)@"
+        }
     }
 }

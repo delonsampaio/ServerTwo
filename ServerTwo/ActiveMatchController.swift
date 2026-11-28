@@ -611,9 +611,9 @@ final class ActiveMatchController {
     /// here, so a point scored on the Watch does not buzz the phone in a pocket.
     private(set) var lastChangeWasRemote = false
     private var declinedLiveMatchIDs: Set<UUID> = []
-    /// Prompts (Switch sides, Game Over) dismissed on either device in the
-    /// mirrored match, as `LiveAcknowledgement` keys. The scoring screen closes
-    /// a prompt whose key appears here, and does not show it again.
+    /// Changes whenever a prompt (Switch sides, Game Over) is dismissed on
+    /// either device in the mirrored match; the scoring screen then asks
+    /// `isAcknowledged` about the prompts it has.
     private(set) var liveAcknowledgements: Set<String> = []
 
     func clearRemoteChangeNote() {
@@ -622,9 +622,14 @@ final class ActiveMatchController {
 
     /// A prompt was dismissed on this phone: the Watch closes it too. Changes
     /// nothing in the match.
-    func acknowledgePrompt(_ key: String) {
-        replicator?.acknowledge(key)
+    func acknowledgePrompt(_ prompt: LivePrompt) {
+        replicator?.acknowledge(prompt)
         liveAcknowledgements = replicator?.acknowledgements ?? []
+    }
+
+    /// Whether `prompt` was dismissed on either device since it was raised.
+    func isAcknowledged(_ prompt: LivePrompt) -> Bool {
+        replicator?.isAcknowledged(prompt) ?? false
     }
 
     /// A live match state arrived from the Watch (an immediate message, or the

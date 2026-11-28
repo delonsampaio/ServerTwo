@@ -226,13 +226,13 @@ struct ScoringView: View {
         }
         // A prompt dismissed on the Watch closes here too, and one that has not
         // been shown yet is never shown.
-        .onChange(of: activeMatchController.liveAcknowledgements) { _, acknowledged in
-            closeAcknowledgedPrompts(acknowledged)
+        .onChange(of: activeMatchController.liveAcknowledgements) { _, _ in
+            closeAcknowledgedPrompts()
         }
         .sheet(item: $prompt, onDismiss: {
             // Dismissed here: the Watch closes the same prompt.
-            if !closingPromptForTheWatch, let key = lastShownPrompt?.liveAcknowledgementKey {
-                activeMatchController.acknowledgePrompt(key)
+            if !closingPromptForTheWatch, let shown = lastShownPrompt?.livePrompt {
+                activeMatchController.acknowledgePrompt(shown)
             }
             closingPromptForTheWatch = false
             lastShownPrompt = nil
@@ -313,11 +313,11 @@ struct ScoringView: View {
         ))
     }
 
-    private func closeAcknowledgedPrompts(_ acknowledged: Set<String>) {
+    private func closeAcknowledgedPrompts() {
         pendingPrompts.removeAll { queued in
-            queued.liveAcknowledgementKey.map(acknowledged.contains) ?? false
+            queued.livePrompt.map(activeMatchController.isAcknowledged) ?? false
         }
-        if let current = prompt, let key = current.liveAcknowledgementKey, acknowledged.contains(key) {
+        if let current = prompt?.livePrompt, activeMatchController.isAcknowledged(current) {
             closingPromptForTheWatch = true
             prompt = nil
         }
@@ -326,7 +326,7 @@ struct ScoringView: View {
     private func enqueue(_ newPrompt: ScoringPrompt) {
         // Already dismissed on the Watch (the points and the dismissal can
         // arrive together).
-        if let key = newPrompt.liveAcknowledgementKey, activeMatchController.liveAcknowledgements.contains(key) {
+        if let live = newPrompt.livePrompt, activeMatchController.isAcknowledged(live) {
             return
         }
         // A double tap on the toolbar button must not stack two Cancel

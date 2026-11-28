@@ -240,6 +240,27 @@ final class StandaloneMatchSessionLiveTests: XCTestCase {
         XCTAssertNil(b.session.sideSwitchNotice)
     }
 
+    func testASecondSwitchSidesAfterAnUndoShowsAndClosesOnBothDevices() {
+        startOnA(format: .bestOfOne)
+        deliver(from: a, to: b)
+        b.session.acceptFollow()
+        for _ in 0..<6 { a.session.recordPoint(for: .teamA); settle() }
+        a.session.acknowledgeSideSwitchNotice(); settle()
+        XCTAssertNil(b.session.sideSwitchNotice)
+
+        a.session.undo(); settle()                  // back under 6: "Switch back" on both
+        XCTAssertEqual(b.session.sideSwitchNotice, .switchBack)
+        a.session.acknowledgeSideSwitchNotice(); settle()
+        XCTAssertNil(b.session.sideSwitchNotice)
+
+        a.session.recordPoint(for: .teamA); settle() // 6 again
+        XCTAssertEqual(a.session.sideSwitchNotice, .switchSides)
+        XCTAssertEqual(b.session.sideSwitchNotice, .switchSides, "shown again, not closed by the first OK")
+
+        b.session.acknowledgeSideSwitchNotice(); settle()
+        XCTAssertNil(a.session.sideSwitchNotice, "and this OK reaches the other device")
+    }
+
     // MARK: The match ending
 
     func testADecidingPointScoredElsewherePausesTheWorkoutButIsNotSavedHere() throws {

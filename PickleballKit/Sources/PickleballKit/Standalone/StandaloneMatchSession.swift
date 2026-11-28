@@ -441,7 +441,7 @@ public final class StandaloneMatchSession {
     public func startNextGame() {
         if isGameOver, let match {
             // The other device closes its Game Over screen too.
-            replicator?.acknowledge(LiveAcknowledgement.gameOver(gameNumber: match.completedGames.count))
+            replicator?.acknowledge(.gameOver(gameNumber: match.completedGames.count))
         }
         isGameOver = false
         updateSideSwitchNotice()
@@ -450,7 +450,7 @@ public final class StandaloneMatchSession {
     public func acknowledgeSideSwitchNotice() {
         if let notice = sideSwitchNotice {
             // The other device closes the same notice.
-            replicator?.acknowledge(LiveAcknowledgement.sideSwitch(gameIndex: currentGameIndex, direction: notice))
+            replicator?.acknowledge(.sideSwitch(gameIndex: currentGameIndex, direction: notice))
         }
         sideSwitchNotice = nil
     }
@@ -638,12 +638,11 @@ public final class StandaloneMatchSession {
     /// Closes a prompt that was already dismissed on the other device.
     private func dismissAcknowledgedPrompts() {
         guard let replicator, let match else { return }
-        let acknowledged = replicator.acknowledgements
         if let notice = sideSwitchNotice,
-           acknowledged.contains(LiveAcknowledgement.sideSwitch(gameIndex: currentGameIndex, direction: notice)) {
+           replicator.isAcknowledged(.sideSwitch(gameIndex: currentGameIndex, direction: notice)) {
             sideSwitchNotice = nil
         }
-        if isGameOver, acknowledged.contains(LiveAcknowledgement.gameOver(gameNumber: match.completedGames.count)) {
+        if isGameOver, replicator.isAcknowledged(.gameOver(gameNumber: match.completedGames.count)) {
             isGameOver = false
         }
     }

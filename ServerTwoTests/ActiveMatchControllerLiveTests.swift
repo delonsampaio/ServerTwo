@@ -271,7 +271,7 @@ final class ActiveMatchControllerLiveTests: XCTestCase {
         for _ in 0..<6 { phone.recordPoint(for: .teamA); settle() }
         XCTAssertNotNil(watch.sideSwitchNotice)
 
-        phone.acknowledgePrompt(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides))
+        phone.acknowledgePrompt(.sideSwitch(gameIndex: 0, direction: .switchSides))
         settle()
 
         XCTAssertNil(watch.sideSwitchNotice)
@@ -285,8 +285,26 @@ final class ActiveMatchControllerLiveTests: XCTestCase {
         watch.acknowledgeSideSwitchNotice()
         settle()
 
-        XCTAssertTrue(phone.liveAcknowledgements.contains(LiveAcknowledgement.sideSwitch(gameIndex: 0, direction: .switchSides)),
+        XCTAssertTrue(phone.isAcknowledged(.sideSwitch(gameIndex: 0, direction: .switchSides)),
                       "the scoring screen closes its sheet when it sees this")
+    }
+
+    func testASecondSwitchSidesAfterAnUndoIsNotTakenAsAlreadyDismissed() throws {
+        try startOnPhone(format: .bestOfOne)
+        toWatch(); watch.acceptFollow()
+        let crossing = LivePrompt.sideSwitch(gameIndex: 0, direction: .switchSides)
+        for _ in 0..<6 { phone.recordPoint(for: .teamA); settle() }
+        watch.acknowledgeSideSwitchNotice(); settle()
+        XCTAssertTrue(phone.isAcknowledged(crossing))
+
+        phone.undo(); settle()
+        watch.acknowledgeSideSwitchNotice(); settle()   // "Switch back"
+        phone.recordPoint(for: .teamA); settle()         // 6 again
+
+        XCTAssertFalse(phone.isAcknowledged(crossing), "the phone shows this one")
+        XCTAssertNotNil(watch.sideSwitchNotice)
+        phone.acknowledgePrompt(crossing); settle()
+        XCTAssertNil(watch.sideSwitchNotice, "and its OK closes the Watch's")
     }
 
     func testAPromptKeyMatchesTheWatchsKeyForTheSamePrompt() {
@@ -294,14 +312,14 @@ final class ActiveMatchControllerLiveTests: XCTestCase {
             gameIndex: 2, direction: .switchBack, threshold: 6,
             teamAName: "A", teamBName: "B", teamAScore: 5, teamBScore: 3
         )
-        XCTAssertEqual(sideSwitch.liveAcknowledgementKey, LiveAcknowledgement.sideSwitch(gameIndex: 2, direction: .switchBack))
+        XCTAssertEqual(sideSwitch.livePrompt, .sideSwitch(gameIndex: 2, direction: .switchBack))
         let gameOver = ScoringPrompt.gameOver(
             gameNumber: 1, teamAName: "A", teamBName: "B", teamAScore: 11, teamBScore: 4,
             winner: .teamA, teamAGames: 1, teamBGames: 0, firstServerName: "B"
         )
-        XCTAssertEqual(gameOver.liveAcknowledgementKey, LiveAcknowledgement.gameOver(gameNumber: 1))
+        XCTAssertEqual(gameOver.livePrompt, .gameOver(gameNumber: 1))
         let cancel = ScoringPrompt.cancelMatch(teamAName: "A", teamBName: "B", teamAScore: 0, teamBScore: 0, teamAGames: 0, teamBGames: 0, completedGameCount: 0)
-        XCTAssertNil(cancel.liveAcknowledgementKey, "Cancel Match is this device's own question")
+        XCTAssertNil(cancel.livePrompt, "Cancel Match is this device's own question")
     }
 
     // MARK: Conflicts and relaunch

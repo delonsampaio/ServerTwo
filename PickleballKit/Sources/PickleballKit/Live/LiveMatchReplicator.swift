@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The state of the mirrored match this device is in, kept across a relaunch so
 /// the revision carries on instead of starting again at 1 (which would let a
@@ -140,13 +141,22 @@ public final class LiveMatchReplicator {
     public var acknowledgements: Set<String> { state?.acknowledged ?? [] }
 
     /// A prompt was dismissed here: the other device closes it too. Not a
-    /// change to the match, so the version stays the same.
-    public func acknowledge(_ key: String) {
-        guard var current = state, !current.acknowledged.contains(key) else { return }
-        current.acknowledgements = current.acknowledged.union([key])
+    /// change to the match, so the version stays the same. Nothing is sent when
+    /// it is already dismissed (since it was last raised).
+    public func acknowledge(_ prompt: LivePrompt) {
+        guard var current = state, !current.isAcknowledged(prompt) else { return }
+        current.acknowledgements = current.acknowledged.union([current.acknowledgementKey(for: prompt)])
         state = current
+        Self.log.info("live: dismissed \(current.acknowledgementKey(for: prompt), privacy: .public), sending")
         send(current)
     }
+
+    /// Whether `prompt` was dismissed on either device since it was raised.
+    public func isAcknowledged(_ prompt: LivePrompt) -> Bool {
+        state?.isAcknowledged(prompt) ?? false
+    }
+
+    private static let log = Logger(subsystem: "com.delonsampaio.ServerTwo", category: "LiveMirror")
 
     /// Joins the other device's match: adopts its state as is, sends nothing.
     public func follow(_ incoming: LiveMatchState) {
@@ -168,6 +178,7 @@ public final class LiveMatchReplicator {
                 var updated = local
                 updated.acknowledgements = merged
                 state = updated
+                Self.log.info("live: received dismissals \(merged.subtracting(local.acknowledged).sorted().joined(separator: ","), privacy: .public)")
             }
             var accepted = incoming
             accepted.acknowledgements = merged.isEmpty ? nil : merged
