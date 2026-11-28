@@ -104,7 +104,7 @@ struct SettingsView: View {
 
             Section(
                 header: Text("Apple Watch").foregroundStyle(Color.secondaryText),
-                footer: Text(Self.watchLayoutCaption + "\n\n" + Self.liveMatchCaption)
+                footer: Text(Self.watchLayoutCaption)
                     .foregroundStyle(Color.secondaryText)
                     // Spoken once, as the picker's hint.
                     .accessibilityHidden(true)
@@ -120,8 +120,19 @@ struct SettingsView: View {
                     Image(systemName: "applewatch")
                         .foregroundStyle(Color.accentColor)
                 }
+            }
+
+            // Its own section so each caption sits under the control it
+            // explains (one shared footer put the layout text below this switch).
+            Section(
+                footer: Text(Self.liveMatchCaption)
+                    .foregroundStyle(Color.secondaryText)
+                    // Spoken once, as the switch's hint.
+                    .accessibilityHidden(true)
+            ) {
                 Label {
                     Toggle("Follow Watch Matches Automatically", isOn: $appSettings.followsWatchMatchesAutomatically)
+                        .accessibilityHint(Self.liveMatchCaption)
                         .accessibilityIdentifier("Settings.FollowWatchMatchesToggle")
                 } icon: {
                     Image(systemName: "dot.radiowaves.left.and.right")
